@@ -1,0 +1,335 @@
+(function () {
+const D = window.DATA, M = D.months, CUR = 11, PREV = 10;
+const OCT = {
+  alisa: { comp: [11, 12], adj: [18, 30], cond: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40] },
+  md: { comp: [42, 43], adj: [49, 59], cond: [62, 63, 64, 65, 66, 67, 68, 69, 70, 71] },
+  dnk: { comp: [74, 75], adj: [], cond: [92, 93, 94, 95, 96, 97, 98, 99] },
+  pulman: { comp: [], adj: [], cond: [] },
+  ekb: [3, 4, 5, 6, 7, 8, 9, 101]
+};
+const TABS = [["sum", "Основные выводы"], ["alisa", "Алиса"], ["md", "Милый дом"], ["dnk", "ДНК"], ["pulman", "Пульман"], ["ekb", "Екатеринбург (окт.)"], ["meth", "Методика"]];
+const ROOMS = ["Студия", "1-комн", "2-комн", "3-комн", "4-комн+"];
+
+// ---------- формат ----------
+const nf = (x, d = 1) => x == null || isNaN(x) ? "—" : Number(x).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = x => nf(x, 0);
+const sg = (x, d = 1, suf = "%") => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "–" : "") + nf(Math.abs(x), d) + suf;
+const sgi = x => x == null ? "—" : (x > 0 ? "+" : x < 0 ? "–" : "") + Math.abs(x);
+const cls = x => x == null || Math.abs(x) < 0.05 ? "" : x > 0 ? "up" : "dn";
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const pc = (a, b) => (!a || !b) ? null : Math.round(1000 * (a / b - 1)) / 10;
+function verb(x, up, dn, same, unit = "%") {
+  if (x == null) return same;
+  if (Math.abs(x) < 0.5) return `${same} (${sg(x, 1, unit)})`;
+  return `${x > 0 ? up : dn} на ${sg(x, 1, unit)}`;
+}
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+// ---------- графики (SVG) ----------
+function vbar(o) {
+  const W = o.w || 1000, H = o.h || 260, pt = 26, pb = o.under ? 46 : 28, n = o.values.length;
+  const max = Math.max(...o.values.map(v => v || 0)) * 1.12 || 1, bw = W / n;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
+  s += `<line class="gl" x1="0" x2="${W}" y1="${H - pb}" y2="${H - pb}"/>`;
+  o.values.forEach((v, i) => {
+    const h = (v || 0) / max * (H - pt - pb), x = i * bw + bw * 0.18, w = bw * 0.64, y = H - pb - h;
+    const c = o.color ? o.color(i) : "var(--blue)";
+    s += `<rect data-tip="${esc(o.tip ? o.tip(i) : M[i] + ": " + nf(v, o.d || 0))}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, 0)}" rx="4" fill="${c}"/>`;
+    s += `<rect data-tip="${esc(o.tip ? o.tip(i) : "")}" x="${i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/>`;
+    if (v != null) s += `<text class="v" x="${x + w / 2}" y="${y - 6}" text-anchor="middle">${nf(v, o.d || 0)}</text>`;
+    s += `<text x="${x + w / 2}" y="${H - pb + 17}" text-anchor="middle">${esc(o.labels[i])}</text>`;
+    if (o.under && o.under(i)) s += `<text x="${x + w / 2}" y="${H - pb + 35}" text-anchor="middle" style="fill:var(--red);font-weight:600">${o.under(i)}</text>`;
+  });
+  return s + "</svg>";
+}
+function hbar(items, o = {}) {
+  const W = o.w || 1000, rh = 30, L = o.lw || Math.round(W * 0.3), H = items.length * rh + 6;
+  const max = Math.max(...items.map(i => i.value || 0)) * 1.15 || 1;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
+  items.forEach((it, k) => {
+    const y = k * rh + 4, w = (it.value || 0) / max * (W - L - 90);
+    s += `<text x="${L - 10}" y="${y + 18}" text-anchor="end" ${it.our ? 'style="fill:var(--red);font-weight:600"' : ""}>${esc(it.label)}</text>`;
+    s += `<rect data-tip="${esc(it.tip || it.label + ": " + nf(it.value, o.d ?? 1))}" x="${L}" y="${y + 3}" width="${Math.max(w, 1)}" height="${rh - 10}" rx="4" fill="${it.our ? "var(--red)" : "var(--blue)"}"/>`;
+    s += `<text class="v" x="${L + w + 8}" y="${y + 18}">${nf(it.value, o.d ?? 1)}${it.note ? ` <tspan style="fill:var(--ink3);font-weight:400">${esc(it.note)}</tspan>` : ""}</text>`;
+  });
+  return s + "</svg>";
+}
+function gbar(labels, a, b, o = {}) {
+  const W = 1000, H = 300, pt = 26, pb = 64, n = labels.length, bw = W / n;
+  const all = a.concat(b).filter(v => v != null), mn = Math.min(...all) * 0.85, mx = Math.max(...all) * 1.04;
+  const Y = v => H - pb - (v - mn) / (mx - mn) * (H - pt - pb);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}"><line class="gl" x1="0" x2="${W}" y1="${H - pb}" y2="${H - pb}"/>`;
+  labels.forEach((l, i) => {
+    const x0 = i * bw + bw * 0.12, w = bw * 0.36;
+    [[a[i], "var(--blue2)", "октябрь"], [b[i], o.our && o.our(i) ? "var(--red)" : "var(--blue)", "ноябрь"]].forEach(([v, c, nm], j) => {
+      if (v == null) return;
+      const x = x0 + j * (w + 2), y = Y(v);
+      s += `<rect data-tip="${esc(l + ", " + nm + ": " + nf(v) + " тыс. ₽/м²")}" x="${x}" y="${y}" width="${w}" height="${H - pb - y}" rx="3" fill="${c}"/>`;
+      s += `<text class="v" x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px">${n0(v)}</text>`;
+    });
+    wrapLabel(l, 14).forEach((t, k) => s += `<text x="${x0 + w}" y="${H - pb + 16 + k * 14}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
+  });
+  return s + "</svg>";
+}
+function divbar(labels, vals, o = {}) {
+  const W = 1000, H = 230, pb = 64, n = labels.length, bw = W / n, mx = Math.max(1, ...vals.map(v => Math.abs(v || 0))) * 1.25;
+  const z = (H - pb) / 2 + 8, sc = (H - pb - 30) / 2 / mx;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}"><line class="gl" x1="0" x2="${W}" y1="${z}" y2="${z}"/>`;
+  labels.forEach((l, i) => {
+    const v = vals[i], x = i * bw + bw * 0.2, w = bw * 0.6;
+    if (v != null) {
+      const h = Math.abs(v) * sc, y = v >= 0 ? z - h : z;
+      s += `<rect data-tip="${esc(l + ": " + sg(v))}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, 1)}" rx="3" fill="${v >= 0 ? "var(--up)" : "var(--down)"}" opacity=".75"/>`;
+      s += `<text class="v" x="${x + w / 2}" y="${v >= 0 ? y - 5 : y + h + 14}" text-anchor="middle" style="font-size:11.5px">${sg(v)}</text>`;
+    }
+    wrapLabel(l, 14).forEach((t, k) => s += `<text x="${x + w / 2}" y="${H - pb + 20 + k * 14}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
+  });
+  return s + "</svg>";
+}
+function line(labels, series, o = {}) {
+  const W = o.w || 1000, H = o.h || 240, pt = 28, pb = 28, pl = 20, pr = 20, n = labels.length;
+  const all = series.flatMap(s => s.values).filter(v => v != null);
+  const mn = Math.min(...all), mx = Math.max(...all), pad = (mx - mn) * 0.25 || 5;
+  const X = i => pl + i * (W - pl - pr) / (n - 1), Y = v => pt + (mx + pad - v) / (mx - mn + 2 * pad) * (H - pt - pb);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
+  labels.forEach((l, i) => s += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`);
+  series.forEach(se => {
+    let d = "", prevOk = false;
+    se.values.forEach((v, i) => { if (v == null) { prevOk = false; return; } d += (prevOk ? "L" : "M") + X(i) + " " + Y(v); prevOk = true; });
+    s += `<path d="${d}" fill="none" stroke="${se.color}" stroke-width="2.5"/>`;
+    const vs = se.values.map((v, i) => [v, i]).filter(p => p[0] != null);
+    const lab = new Set(o.all ? vs.map(p => p[1]) : [vs[0]?.[1], vs[vs.length - 1]?.[1], vs.reduce((a, b) => b[0] > a[0] ? b : a, vs[0])?.[1], vs.reduce((a, b) => b[0] < a[0] ? b : a, vs[0])?.[1]]);
+    vs.forEach(([v, i]) => {
+      s += `<circle cx="${X(i)}" cy="${Y(v)}" r="4.5" fill="${se.color}" stroke="var(--card)" stroke-width="2"/>`;
+      if (lab.has(i)) s += `<text class="v" x="${X(i)}" y="${Y(v) - 10}" text-anchor="middle">${nf(v, o.d ?? 1)}</text>`;
+    });
+  });
+  labels.forEach((l, i) => s += `<rect data-tip="${esc(l + ": " + series.map(se => se.name + " " + nf(se.values[i], o.d ?? 1)).join(" · "))}" x="${X(i) - (W - pl - pr) / (n - 1) / 2}" y="0" width="${(W - pl - pr) / (n - 1)}" height="${H - pb}" fill="transparent"/>`);
+  return s + "</svg>";
+}
+function wrapLabel(s, n) {
+  const w = String(s).split(" "), out = [];
+  let cur = "";
+  w.forEach(t => { if ((cur + " " + t).trim().length > n && cur) { out.push(cur); cur = t; } else cur = (cur + " " + t).trim(); });
+  if (cur) out.push(cur);
+  return out.slice(0, 3);
+}
+function table(head, rows, o = {}) {
+  let s = `<div class="tw"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
+  rows.forEach(r => s += `<tr class="${r.cls || ""}">${r.cells.map(c => typeof c === "object" && c ? `<td class="${c.c || ""}">${c.v}</td>` : `<td>${c ?? ""}</td>`).join("")}</tr>`);
+  return s + "</tbody></table></div>";
+}
+const card = (t, body, note) => `<div class="card">${t ? `<h3>${t}</h3>` : ""}${body}${note ? `<div class="note">${note}</div>` : ""}</div>`;
+const legend = items => `<div class="legend">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("")}</div>`;
+const kpi = (l, s, v, d, our) => `<div class="kpi"><div class="l">${l}</div><div class="s">${s}</div><div class="v ${our ? "our" : ""}">${v}</div><div class="d">${d || ""}</div></div>`;
+const slides = (pages, cap) => pages.length ? `<div class="slides">${cap ? `<div class="warn">${cap}</div>` : ""}${pages.map(p => `<img loading="lazy" src="oct/p${String(p).padStart(3, "0")}.jpg" alt="Слайд ${p} отчёта за октябрь 2026">`).join("")}</div>` : "";
+const OCTCAP = "Слайды перенесены из отчёта за октябрь 2026 без изменений: в выгрузках Объектива этих данных нет. Условия продаж на них — на ноябрь 2026 (собраны в конце октября).";
+
+// ---------- тексты выводов ----------
+function list(arr, f) { return arr.map(f).join(", "); }
+function plural(n, a, b, c) { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; }
+const lots = n => plural(n, "лот", "лота", "лотов");
+function expoText(k) {
+  const L = D.locs[k], E = L.expo, t = E.rooms[E.rooms.length - 1], our = L.our, P = E.projects;
+  const comp = P.filter(p => p.n_prev != null && !(k === "pulman" && p.our));
+  const ch = comp.filter(p => !p.our).map(p => ({ p: p.p, d: p.n - p.n_prev })).filter(x => x.d);
+  const dec = ch.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 5), inc = ch.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
+  const op = P.find(p => p.our);
+  const out = [];
+  let b = `По итогам ноября 2026 общий объём предложения квартир в локации${k === "pulman" ? " (конкуренты)" : ""} ${verb(t.dn, "вырос", "снизился", "практически не изменился")} и составил ${n0(t.n)} кв. (в октябре – ${n0(t.n_prev)} в текущем составе проектов).`;
+  if (dec.length) b += ` Наибольшее сокращение – ${list(dec, x => `${x.p} (${sgi(x.d)})`)}`;
+  if (inc.length) b += `${dec.length ? "; рост" : " Рост"} – ${list(inc, x => `${x.p} (${sgi(x.d)})`)}`;
+  b += ".";
+  if (op) b += k === "pulman" ? ` Наш проект Пульман – ${op.n} ${lots(op.n)} в продаже (статус «Свободно»), ${nf(op.share)}% экспозиции локации.` : ` Наш проект ${our} – ${op.n} ${lots(op.n)} (${op.n_prev != null ? sgi(op.n - op.n_prev) : "—"} за месяц), ${nf(op.share)}% экспозиции локации.`;
+  out.push(b);
+  const rs = E.rooms.filter(r => r.room !== "Всего").map(r => ({ r: r.room, s: 100 * r.n / t.n })).sort((a, b) => b.s - a.s);
+  out.push(`Наибольший объём экспозиции приходится на ${rs[0].r} и ${rs[1].r} – ${n0(rs[0].s)}% и ${n0(rs[1].s)}% от общего объёма предложения (${n0(rs[0].s + rs[1].s)}% всего объёма).`);
+  out.push(`Ср. стоимость кв. м в локации по прайсам ${verb(t.dprice, "выросла", "снизилась", "практически не изменилась")} – ${nf(t.price)} тыс. руб./кв. м за квартиру площадью ${nf(t.area)} кв. м (в октябре – ${nf(t.price_prev)} тыс. руб./кв. м, ${nf(t.area_prev)} кв. м).`);
+  const bp = P.filter(p => p.n >= 5 && !p.our).sort((a, b) => b.price - a.price);
+  if (bp.length > 1) {
+    let s = `Самые дорогие квартиры в экспозиции – в проектах «${bp[0].p}» (${nf(bp[0].price)} тыс. руб./кв. м) и «${bp[1].p}» (${nf(bp[1].price)}), самые дешёвые – в проекте «${bp[bp.length - 1].p}» (${nf(bp[bp.length - 1].price)}).`;
+    if (op) s += ` Наш проект ${our}: ${nf(op.price)} тыс. руб./кв. м${k === "pulman" ? " (цена с макс. скидкой)" : op.dprice != null ? ` (${sg(op.dprice)} за месяц)` : ""}, ${P.filter(p => p.n >= 5).sort((a, b) => b.price - a.price).findIndex(p => p.our) + 1}-е место из ${P.filter(p => p.n >= 5).length} по цене.`;
+    out.push(s);
+  }
+  const up = comp.filter(p => p.dprice >= 0.5).sort((a, b) => b.dprice - a.dprice), dn = comp.filter(p => p.dprice <= -0.5).sort((a, b) => a.dprice - b.dprice);
+  let s = "";
+  if (up.length) s += `Увеличение цен экспозиции: ${list(up, p => `${p.p} ${sg(p.dprice)} (${nf(p.price)})`)}. `;
+  if (dn.length) s += `Снижение: ${list(dn, p => `${p.p} ${sg(p.dprice)} (${nf(p.price)})`)}. `;
+  s += "В остальных проектах средние цены изменились менее чем на 0,5%.";
+  out.push(s + " Изменения средней цены проекта отражают и переоценку, и смену состава лотов в продаже.");
+  return out;
+}
+function dealsText(k) {
+  const L = D.locs[k], K = L.deals.kpi, our = L.our, pm = L.deals.pm, R = L.deals.rooms;
+  const out = [];
+  const ch = Object.entries(pm).filter(([p]) => p !== our).map(([p, v]) => ({ p, a: v[PREV], b: v[CUR], d: v[CUR] - v[PREV] })).filter(x => x.d);
+  const dec = ch.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 4), inc = ch.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 4);
+  let b = `В ноябре количество сделок в локации ${verb(K.dn, "выросло", "снизилось", "практически не изменилось")} – ${K.n} шт. (в октябре – ${K.n_prev} шт.).`;
+  if (dec.length) b += ` Наибольшее снижение – ${list(dec, x => `${x.p} (${sgi(x.d)}, ${x.a} → ${x.b})`)}`;
+  if (inc.length) b += `${dec.length ? "; рост" : " Рост"} – ${list(inc, x => `${x.p} (${sgi(x.d)}, ${x.a} → ${x.b})`)}`;
+  out.push(b + ".");
+  const N = L.deals.nov.filter(p => !p.our);
+  if (N.length) {
+    let s = `Лидер продаж в ноябре – ${N[0].p} (${N[0].n} ${plural(N[0].n, "сделка", "сделки", "сделок")}, ${N[0].share}% локации)`;
+    if (N[1]) s += `, на втором месте – ${N[1].p} (${N[1].n})`;
+    if (N[2]) s += `, на третьем – ${N[2].p} (${N[2].n})`;
+    s += ".";
+    if (k === "pulman") s += " Сделок по Пульману в данных пока нет.";
+    else if (K.our_n) s += ` Наш проект ${our} – ${K.our_n} ${plural(K.our_n, "сделка", "сделки", "сделок")} (в октябре – ${K.our_n_prev}), ср. цена – ${nf(K.our_price)} тыс. руб./кв. м, доля ипотеки – ${K.our_mort}%.`;
+    else s += ` По нашему проекту ${our} сделок в ноябре нет (в октябре – ${K.our_n_prev}).`;
+    out.push(s);
+  }
+  out.push(`Средняя цена сделок за кв. м ${verb(K.dprice, "выросла", "снизилась", "практически не изменилась")} – ${nf(K.price)} тыс. руб. при средней площади ${nf(K.area)} кв. м (в октябре – ${nf(K.price_prev)} тыс. руб. при ${nf(K.area_prev)} кв. м). Ср. бюджет лота – ${nf(K.budget)} млн руб. (в октябре – ${nf(K.budget_prev)} млн руб.).`);
+  const sh = ROOMS.map(r => ({ r, a: R[r].cnt[CUR] || 0, b: R[r].cnt[PREV] || 0 })).filter(x => x.a || x.b).sort((a, b) => b.a - a.a);
+  out.push(`Структура спроса: ${list(sh, x => `${x.r} – ${n0(x.a)}% (в октябре – ${n0(x.b)}%)`)}.`);
+  out.push(`Доля ипотечных сделок ${verb(K.mort - K.mort_prev, "выросла", "снизилась", "практически не изменилась", " п.п.")} – ${K.mort}% (в октябре – ${K.mort_prev}%).`);
+  return out;
+}
+
+// ---------- страницы ----------
+function pageLoc(k) {
+  const L = D.locs[k], E = L.expo, X = E.kpi, S = E.series, DL = L.deals, K = DL.kpi, our = L.our, hist = L.hist_our;
+  const t = E.rooms[E.rooms.length - 1];
+  let h = `<h2>${L.name}</h2><div class="asof">Экспозиция на 30.11.2026 · сделки за ноябрь 2026 · наш проект – ${our}</div>`;
+  h += `<div class="warn">Сделки за ноябрь – предварительные: выгрузка Объектива от 04.12.2026, часть договоров ноября ещё не зарегистрирована и появится в следующих выгрузках.</div>`;
+  h += card("Основные выводы", `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3><ul class="concl">${expoText(k).map(x => `<li>${x}</li>`).join("")}</ul><h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3><ul class="concl">${dealsText(k).map(x => `<li>${x}</li>`).join("")}</ul>`);
+  h += card("Конкуренты в локации", `<div class="chips">${L.list.map(p => `<span class="${p === our || (k === "md" && p === "Милый дом (BAZA)") ? "our" : ""}">${esc(p)}</span>`).join("")}</div>`);
+  h += slides(OCT[k].comp, "Карта и общая информация о конкурентах – из отчёта за октябрь 2026.");
+
+  // объём предложения
+  h += `<h2>Объём предложения</h2><div class="asof">На 30.11.2026</div>`;
+  h += `<div class="kpis">${kpi(our, "Экспозиция ноя 26", n0(X.our_n) + " шт.", "", true)}${kpi("КО", "Экспозиция ноя 26", n0(X.ko_n) + " шт.")}${kpi(our, "Ср. цена м² ноя 26", nf(X.our_price) + " тыс. ₽", X.our_price_d != null ? "МкМ " + sg(X.our_price_d) : k === "pulman" ? "цена с макс. скидкой" : "", true)}${kpi("КО", "Ср. цена м² ноя 26", nf(X.ko_price) + " тыс. ₽", "МкМ " + sg(X.ko_price_d))}</div>`;
+  h += card("Экспозиция локации по месяцам, шт.", legend([["var(--blue)", "Экспозиция локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
+    vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов, ${our} – ${S[i].our}` }),
+    k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса). Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца.");
+  h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
+    ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ"],
+    E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
+  h += `<div class="grid2">` + card("Экспозиция, средняя цена м², тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: S.map(s => s.price) }], { all: true, w: 600, h: 260 })) +
+    card("Экспозиция, средняя площадь, м²", vbar({ labels: M.map(m => m.split(" ")[0]), values: S.map(s => s.area), d: 1, h: 260, w: 600 })) + `</div>`;
+
+  // по проектам
+  const P = E.projects;
+  h += `<h2>Экспозиция по проектам</h2><div class="asof">На 30.11.2026</div>`;
+  h += `<div class="grid2">` + card("Экспозиция по проектам, шт.", hbar(P.map(p => ({ label: p.p, value: p.n, our: p.our, note: nf(p.share) + "%" })), { d: 0, w: 600, lw: 230 })) +
+    card("Изменение за месяц", table(["Проект", "Ноябрь", "Октябрь", "Изм.", "Изм., %"],
+      P.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), n0(p.n), p.n_prev == null ? "—" : n0(p.n_prev), p.n_prev == null ? "—" : { v: sgi(p.n - p.n_prev), c: cls(p.n - p.n_prev) }, { v: sg(pc(p.n, p.n_prev)), c: cls(pc(p.n, p.n_prev)) }] }))
+        .concat([{ cls: "tot", cells: ["Всего", n0(P.reduce((a, p) => a + p.n, 0)), n0(P.reduce((a, p) => a + (p.n_prev || 0), 0)), "", ""] }]))) + `</div>`;
+  h += card("Экспозиция по проектам и комнатности, шт.", table(["Проект", ...ROOMS, "Всего"], P.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r] || ""), n0(p.n)] }))));
+
+  // цены
+  const PP = P.filter(p => p.n > 0).slice().sort((a, b) => b.price - a.price);
+  h += `<h2>Цены экспозиции</h2><div class="asof">На 30.11.2026, по прайсам (без учёта скидок; Пульман – цена с макс. скидкой)</div>`;
+  h += `<div class="kpis">${kpi("Средняя цена м²", "локация", nf(X.price) + " тыс. ₽")}${kpi("Средняя площадь", "локация", nf(X.area) + " м²")}${kpi("Мин. стоимость лота", "", nf(X.min, 2) + " млн ₽")}${kpi("Макс. стоимость лота", "", nf(X.max, 2) + " млн ₽")}</div>`;
+  h += `<div class="grid2">` + card("Экспозиция, средняя цена м², тыс. ₽", hbar(PP.map(p => ({ label: p.p, value: p.price, our: p.our, note: p.fin })), { d: 1, w: 600, lw: 210 }), "Подпись – преобладающая отделка лотов (по сайту девелопера).") +
+    card("Экспозиция, средняя площадь, м²", hbar(PP.map(p => ({ label: p.p, value: p.area, our: p.our })), { d: 1, w: 600, lw: 210 })) + `</div>`;
+  const PC = PP.filter(p => p.price_prev != null);
+  h += card("Средняя цена м² по проектам: октябрь и ноябрь, тыс. ₽", legend([["var(--blue2)", "Октябрь"], ["var(--blue)", "Ноябрь"], ["var(--red)", our + " (ноябрь)"]]) +
+    gbar(PC.map(p => p.p), PC.map(p => p.price_prev), PC.map(p => p.price), { our: i => PC[i].our }));
+  h += card("Изменение средней цены м² за ноябрь", divbar(PC.map(p => p.p), PC.map(p => p.dprice), { our: i => PC[i].our }), "Средняя цена проекта меняется и при переоценке, и при смене состава лотов (продажи, вывод новых лотов).");
+  h += slides(OCT[k].adj, "Приведённые цены экспозиции и сделок – из отчёта за октябрь 2026 (расчёт с поправками на отделку, площадь и доп. скидки, в выгрузках Объектива этих данных нет).");
+
+  // сделки
+  const DS = DL.series;
+  h += `<h2>Сделки за ноябрь 2026</h2><div class="asof">ДДУ + ДКП, по дате договора</div>`;
+  h += `<div class="kpis">${kpi(our, "Сделки ноя 26", k === "pulman" ? "—" : K.our_n + " шт.", k === "pulman" ? "данных о сделках пока нет" : "МкМ " + sg(K.our_dn) + ` (окт. – ${K.our_n_prev})`, true)}${kpi("КО", "Сделки ноя 26", K.ko_n + " шт.")}${kpi(our, "Ср. цена м² сделок ноя 26", K.our_price != null ? nf(K.our_price) + " тыс. ₽" : "—", K.our_dprice != null ? "МкМ " + sg(K.our_dprice) : "", true)}${kpi("КО", "Ср. цена м² сделок ноя 26", nf(K.ko_price) + " тыс. ₽", "МкМ " + sg(K.ko_dprice))}</div>`;
+  h += card("Сделки в локации по месяцам, шт.", legend([["var(--blue)", "Сделки локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
+    vbar({ labels: M, values: DS.map(s => s.n), color: i => i === CUR ? "var(--blue2)" : "var(--blue)", under: i => DS[i].our ? nf(100 * DS[i].our / DS[i].n) + "%" : "", tip: i => `${M[i]}: ${DS[i].n} сделок, ${our} – ${DS[i].our}` }),
+    "Ноябрь (светлый столбец) – предварительные данные.");
+  h += `<div class="grid2">` + card("Сделки, средняя цена м², тыс. ₽: наш проект и конкуренты", legend([["var(--red)", our], ["var(--blue)", "КО"]]) +
+    line(M, [{ name: "КО", color: "var(--blue)", values: DS.map(s => s.ko_price) }].concat(k === "pulman" ? [] : [{ name: our, color: "var(--red)", values: DS.map(s => s.our_price) }]), { d: 0, w: 600, h: 260 })) +
+    card("Сделки, средняя цена м² по локации, тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: DS.map(s => s.price) }], { all: true, w: 600, h: 260, d: 0 })) + `</div>`;
+  h += card("Сделки по проектам, шт.", table(["Проект", ...M.map((m, i) => i === CUR ? m + "*" : m)],
+    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [esc(p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? `${x} <span class="note">(${sg(pc(x, v[PREV]), 0)})</span>` : "") : (x || ""))] }))
+      .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? `${s.n} <span class="note">(${sg(pc(s.n, DS[PREV].n), 0)})</span>` : s.n)] }])), "* ноябрь – предварительно; в скобках – изменение к октябрю.");
+  const NV = DL.nov;
+  h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 600, lw: 230 })) +
+    card("Сделки по комнатности за ноябрь 2026, шт.", hbar(ROOMS.filter(r => DL.nrooms[r].n).map(r => ({ label: r, value: DL.nrooms[r].n, note: `(${n0(100 * DL.nrooms[r].n / K.n)}%)` })), { d: 0, w: 600, lw: 110 })) + `</div>`;
+  const R = DL.rooms, rowsOf = (key, f, totKey) => ROOMS.filter(r => R[r][key].some(v => v != null && v !== 0)).map(r => ({ cells: [r, ...R[r][key].map(f)] })).concat([{ cls: "tot", cells: ["Всего", ...R["Всего"][totKey || key].map(f)] }]);
+  h += card("Сделки по комнатности по месяцам", `<h3 style="font-size:14px">Доля в сделках, %</h3>` + table(["", ...M], rowsOf("cnt", v => v == null ? "" : nf(v), "cnt").map((r, i, a) => i === a.length - 1 ? { cls: "tot", cells: ["Всего, шт.", ...R["Всего"].cnt] } : r)) +
+    `<h3 style="font-size:14px;margin-top:16px">Средняя площадь, м²</h3>` + table(["", ...M], rowsOf("area", v => v == null ? "" : nf(v))) +
+    `<h3 style="font-size:14px;margin-top:16px">Средняя цена м², тыс. ₽</h3>` + table(["", ...M], rowsOf("price", v => v == null ? "" : nf(v))) +
+    `<h3 style="font-size:14px;margin-top:16px">Средний бюджет лота, млн ₽</h3>` + table(["", ...M], [{ cls: "tot", cells: ["Всего", ...DL.budget.map(v => nf(v))] }]) +
+    `<h3 style="font-size:14px;margin-top:16px">Доля ипотечных сделок, %</h3>` + table(["", ...M], rowsOf("mort", v => v == null ? "" : v + "%")));
+  h += card("Сделки за ноябрь 2026 по проектам", table(["Проект", "Отделка", "Сделки, шт.", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Ср. бюджет лота, млн ₽", "Доля ипотеки"],
+    NV.flatMap(p => [{ cls: p.our ? "our" : "", cells: [`<b>${esc(p.p)}</b>`, p.fin, p.n, nf(p.area), nf(p.price), nf(p.budget), p.mort + "%"] }]
+      .concat((p.corp || []).map(c => ({ cls: "sub", cells: [esc(c.k), c.fin, c.n, nf(c.area), nf(c.price), nf(c.budget), c.mort + "%"] }))))
+      .concat([{ cls: "tot", cells: ["Всего", "", K.n, nf(K.area), nf(K.price), nf(K.budget), K.mort + "%"] }])));
+  const mat = (title, f, tot) => card(title, table(["Проект", ...ROOMS, "Всего"], NV.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r].n ? f(p.rooms[r]) : ""), f(p)] }))
+    .concat([{ cls: "tot", cells: ["Всего", ...ROOMS.map(r => DL.nrooms[r].n ? f(DL.nrooms[r]) : ""), tot] }])));
+  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n) + mat("Средняя площадь, м²", s => nf(s.area), nf(K.area)) +
+    mat("Средняя цена м², тыс. ₽", s => nf(s.price), nf(K.price)) + mat("Средний бюджет лота, млн ₽", s => nf(s.budget), nf(K.budget)) + `</div>` +
+    mat("Доля ипотечных сделок за ноябрь 2026", s => s.mort + "%", K.mort + "%");
+  if (OCT[k].cond.length) h += `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP);
+  return h;
+}
+function pageSum() {
+  let h = `<h2>Основные выводы</h2><div class="asof">Локации Алиса, Дом «Милый дом», ДНК: Дом на Куйбышева, Пульман · ноябрь 2026</div>`;
+  h += `<div class="warn">Сделки за ноябрь – предварительные (выгрузка Объектива от 04.12.2026): часть договоров ещё не зарегистрирована, поэтому снижение сделок к октябрю может оказаться меньше.</div>`;
+  const rows = Object.entries(D.locs).map(([k, L]) => {
+    const t = L.expo.rooms[L.expo.rooms.length - 1], K = L.deals.kpi, X = L.expo.kpi;
+    return { cells: [`<a href="#${k}">${esc(L.name)}</a>`, n0(t.n), { v: sg(t.dn), c: cls(t.dn) }, nf(t.price), { v: sg(t.dprice), c: cls(t.dprice) }, K.n, { v: sg(K.dn), c: cls(K.dn) }, nf(K.price), { v: sg(K.dprice), c: cls(K.dprice) }, K.mort + "%", `${X.our_n} / ${nf(X.our_price)}`, k === "pulman" ? "—" : `${K.our_n} / ${K.our_price != null ? nf(K.our_price) : "—"}`] };
+  });
+  h += card("Ключевые показатели по локациям", table(["Локация", "Экспозиция, шт.", "МкМ", "Цена экспозиции, тыс. ₽/м²", "МкМ", "Сделки ноя, шт.", "МкМ", "Цена сделок, тыс. ₽/м²", "МкМ", "Ипотека", "Наш проект: лоты / цена м²", "Наш проект: сделки / цена м²"], rows),
+    "Пульман: экспозиция и МкМ по конкурентам локации, без Пульмана (истории по нему нет); цена Пульмана – с макс. скидкой.");
+  Object.entries(D.locs).forEach(([k, L]) => {
+    const e = expoText(k), d = dealsText(k);
+    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl"><li>${e[0]}</li><li>${e[2]}</li><li>${d[0]}</li><li>${d[1]}</li><li>${d[2]}</li><li>${d[4]}</li></ul>`);
+  });
+  h += card("Общие тренды (по данным выгрузок)", `<ul class="concl">${trends().map(x => `<li>${x}</li>`).join("")}</ul>`);
+  return h;
+}
+function trends() {
+  const L = D.locs, o = [];
+  const ex = Object.values(L).map(l => l.expo.rooms[l.expo.rooms.length - 1]);
+  const de = Object.values(L).map(l => l.deals.kpi);
+  o.push(`Экспозиция в локациях: ${Object.values(L).map((l, i) => `${l.name} ${sg(ex[i].dn)} (${n0(ex[i].n)})`).join(", ")}.`);
+  o.push(`Цены экспозиции по прайсам: ${Object.values(L).map((l, i) => `${l.name} ${sg(ex[i].dprice)} (${nf(ex[i].price)} тыс. ₽/м²)`).join(", ")}.`);
+  o.push(`Сделки ноября (предварительно): ${Object.values(L).map((l, i) => `${l.name} ${de[i].n} шт. (${sg(de[i].dn)} к октябрю)`).join(", ")}.`);
+  o.push(`Цены сделок: ${Object.values(L).map((l, i) => `${l.name} ${nf(de[i].price)} тыс. ₽/м² (${sg(de[i].dprice)})`).join(", ")}.`);
+  o.push(`Доля ипотеки в сделках ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].mort}% (в октябре ${de[i].mort_prev}%)`).join(", ")}.`);
+  return o;
+}
+function pageEkb() {
+  return `<h2>Рынок Екатеринбурга</h2><div class="asof">Данные отчёта за октябрь 2026</div>` +
+    slides(OCT.ekb, "Слайды по всему Екатеринбургу перенесены из отчёта за октябрь 2026 без изменений: в выгрузках «Наши конкуренты» нет данных по всему городу.");
+}
+function pageMeth() {
+  return `<h2>Методика</h2>` + card("", `<ul class="concl">
+<li><b>Источник</b> – объектив.рф → Отчёты: «Сквозные», «Поквартирные», группа «Наши конкуренты» (все проекты), первичный рынок, жильё. Таблица «Ежемес. отчет», листы «Экспозиция ДД.ММ.ГГГГ» и «Сделки 01.12.2025-30.11.2026».</li>
+<li><b>Экспозиция</b> – срез «Предложение» → «Лоты» на последний день месяца (31.12.2025 … 30.11.2026). Сравнение с прошлым месяцем – в текущем составе проектов локации.</li>
+<li><b>Цена экспозиции</b> – среднее по лотам «Цена за м² (Сводная)», по прайсам, без учёта скидок; площадь – среднее «Площадь (Сводная)».</li>
+<li><b>Сделки</b> – «Сделки (ДДУ+ДКП)», период 01.12.2025 – 30.11.2026, месяц – по дате договора. Цена сделок за м² – сумма расчётных бюджетов / сумма площадей. Ипотека – обременение «Ипотека» / «Ипотека в силу закона».</li>
+<li><b>Милый дом (BAZA)</b> – учитываются только ДДУ: ДКП по сданной 1-й очереди (переоформления) не включаются, как в прошлых отчётах.</li>
+<li><b>Пульман</b> – прайс «РЖД: прайс, планы, ДЦО» → «Прайс»: лоты со статусом «Свободно», цена – «Цена с макс. скидкой», площадь – с коэф. 0,3/0,5. Истории цен и сделок по Пульману нет, поэтому изменения месяц к месяцу в локации Пульман считаются по конкурентам.</li>
+<li><b>Состав локаций</b> – лист «Исх» таблицы «Ежемес. отчет».</li>
+<li><b>Ноябрь</b> – сделки предварительные: выгрузка от 04.12.2026, регистрация части договоров ещё не завершена.</li>
+<li><b>Слайды из отчёта за октябрь</b> (карты, общая информация, приведённые цены, скидки, ипотека, рассрочки, бонусы, агентское вознаграждение, рынок Екатеринбурга) перенесены без изменений.</li></ul>`);
+}
+
+// ---------- роутинг ----------
+function render() {
+  const k = (location.hash || "#sum").slice(1);
+  const key = TABS.some(t => t[0] === k) ? k : "sum";
+  document.getElementById("nav").innerHTML = TABS.map(([id, t]) => `<a href="#${id}" class="${id === key ? "on" : ""}">${t}</a>`).join("");
+  const app = document.getElementById("app");
+  app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : key === "meth" ? pageMeth() : pageLoc(key);
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", render);
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (t && t.getAttribute("data-tip")) {
+    tip.textContent = t.getAttribute("data-tip"); tip.style.opacity = 1;
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
+  } else tip.style.opacity = 0;
+});
+document.getElementById("theme").onclick = () => {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("theme", r.dataset.theme); } catch (e) { }
+};
+try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { }
+render();
+})();
