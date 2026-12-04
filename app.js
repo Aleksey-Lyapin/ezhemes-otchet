@@ -37,6 +37,8 @@ function vbar(o) {
     s += `<rect data-tip="${esc(o.tip ? o.tip(i) : M[i] + ": " + nf(v, o.d || 0))}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, 0)}" rx="4" fill="${c}"/>`;
     s += `<rect data-tip="${esc(o.tip ? o.tip(i) : "")}" x="${i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/>`;
     if (v != null) s += `<text class="v" x="${x + w / 2}" y="${y - 6}" text-anchor="middle">${nf(v, o.d || 0)}</text>`;
+    const mt = o.mid && o.mid(i);
+    if (mt && h >= 30) s += `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" style="fill:${o.midInk && o.midInk(i) ? "var(--ink)" : "var(--card)"};font-weight:600;font-size:${W < 800 ? 10 : 12}px" pointer-events="none">${mt}</text>`;
     s += `<text x="${x + w / 2}" y="${H - pb + 17}" text-anchor="middle">${esc(o.labels[i])}</text>`;
     if (o.under && o.under(i)) s += `<text x="${x + w / 2}" y="${H - pb + 35}" text-anchor="middle" style="fill:var(--red);font-weight:600">${o.under(i)}</text>`;
   });
@@ -187,6 +189,31 @@ function dealsText(k) {
 }
 
 // ---------- страницы ----------
+// за счёт чего изменилась средняя цена проекта
+const lotG = n => n % 10 === 1 && n % 100 !== 11 ? "лота" : "лотов";
+function whyText(w) {
+  const T = 0.3, parts = [];
+  if (Math.abs(w.pe) >= T) {
+    const [n, r, n2, r2] = w.pe < 0 ? [w.dn, w.dn_rng, w.up, w.up_rng] : [w.up, w.up_rng, w.dn, w.dn_rng];
+    let t = `${w.pe < 0 ? "снижение" : "повышение"} цен у ${n} из ${w.com} ${lotG(w.com)} на ${r}%`;
+    if (n2 >= Math.max(3, 0.1 * w.com)) t += ` (${w.pe < 0 ? "повышение" : "снижение"} у ${n2} на ${r2}%)`;
+    parts.push([Math.abs(w.pe), `переоценка ${sg(w.pe)}: ${t}`]);
+  }
+  if (Math.abs(w.se) >= T) {
+    const it = [], up = w.se > 0;
+    if (w.new && w.new_p != null && (up ? w.new_p > w.p0 : w.new_p < w.p0)) it.push(`в продажу вышло ${w.new} шт. по ${nf(w.new_p)} тыс. ₽/м²`);
+    if (w.gone && w.gone_p != null && (up ? w.gone_p < w.p0 : w.gone_p > w.p0)) it.push(`выбыло ${w.gone} шт. по ${nf(w.gone_p)} тыс. ₽/м²`);
+    parts.push([Math.abs(w.se), `структура предложения ${sg(w.se)}` + (it.length ? `: ${it.join(", ")} (ср. цена в октябре – ${nf(w.p0)})` : "")]);
+  }
+  return parts.sort((a, b) => b[0] - a[0]).map(p => p[1]).join("; ");
+}
+function whyList(PC) {
+  const rows = PC.filter(p => p.why && Math.abs(p.why.tot) >= 0.3).sort((a, b) => Math.abs(b.why.tot) - Math.abs(a.why.tot));
+  const rest = PC.filter(p => p.why && Math.abs(p.why.tot) < 0.3);
+  let s = `<ul class="concl why">` + rows.map(p => `<li><b${p.our ? ' style="color:var(--red)"' : ""}>${esc(p.p)} ${sg(p.dprice)}</b> – ${whyText(p.why) || "изменение структуры предложения"}.</li>`).join("");
+  if (rest.length) s += `<li><b>Без существенных изменений (менее ±0,3%)</b> – ${rest.map(p => esc(p.p)).join(", ")}.</li>`;
+  return s + "</ul>";
+}
 function pageLoc(k) {
   const L = D.locs[k], E = L.expo, X = E.kpi, S = E.series, DL = L.deals, K = DL.kpi, our = L.our, hist = L.hist_our;
   const t = E.rooms[E.rooms.length - 1];
@@ -200,13 +227,13 @@ function pageLoc(k) {
   h += `<h2>Объём предложения</h2><div class="asof">На 30.11.2026</div>`;
   h += `<div class="kpis">${kpi(our, "Экспозиция ноя 26", n0(X.our_n) + " шт.", "", true)}${kpi("КО", "Экспозиция ноя 26", n0(X.ko_n) + " шт.")}${kpi(our, "Ср. цена м² ноя 26", nf(X.our_price) + " тыс. ₽", X.our_price_d != null ? "МкМ " + sg(X.our_price_d) : k === "pulman" ? "цена с макс. скидкой" : "", true)}${kpi("КО", "Ср. цена м² ноя 26", nf(X.ko_price) + " тыс. ₽", "МкМ " + sg(X.ko_price_d))}</div>`;
   h += card("Экспозиция локации по месяцам, шт.", legend([["var(--blue)", "Экспозиция локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
-    vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов, ${our} – ${S[i].our}` }),
-    k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса). Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца.");
+    vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", mid: i => S[i].dn != null ? sg(S[i].dn) : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов${S[i].dn != null ? " (" + sg(S[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${S[i].our}` }),
+    "В середине столбца – изменение к предыдущему месяцу. " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца."));
   h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
     ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ"],
     E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
   h += `<div class="grid2">` + card("Экспозиция, средняя цена м², тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: S.map(s => s.price) }], { all: true, w: 600, h: 260 })) +
-    card("Экспозиция, средняя площадь, м²", vbar({ labels: M.map(m => m.split(" ")[0]), values: S.map(s => s.area), d: 1, h: 260, w: 600 })) + `</div>`;
+    card("Экспозиция, средняя площадь, м²", vbar({ labels: M.map(m => m.split(" ")[0]), values: S.map(s => s.area), d: 1, h: 260, w: 600, mid: i => S[i].darea != null ? sg(S[i].darea) : "", tip: i => `${M[i]}: ${nf(S[i].area)} м²${S[i].darea != null ? " (" + sg(S[i].darea) + " к пред. месяцу)" : ""}` }), "В середине столбца – изменение к предыдущему месяцу." + (k === "pulman" ? " За ноябрь – по конкурентам без Пульмана." : "")) + `</div>`;
 
   // по проектам
   const P = E.projects;
@@ -226,7 +253,8 @@ function pageLoc(k) {
   const PC = PP.filter(p => p.price_prev != null);
   h += card("Средняя цена м² по проектам: октябрь и ноябрь, тыс. ₽", legend([["var(--blue2)", "Октябрь"], ["var(--blue)", "Ноябрь"], ["var(--red)", our + " (ноябрь)"]]) +
     gbar(PC.map(p => p.p), PC.map(p => p.price_prev), PC.map(p => p.price), { our: i => PC[i].our }));
-  h += card("Изменение средней цены м² за ноябрь", divbar(PC.map(p => p.p), PC.map(p => p.dprice), { our: i => PC[i].our }), "Средняя цена проекта меняется и при переоценке, и при смене состава лотов (продажи, вывод новых лотов).");
+  h += card("Изменение средней цены м² за ноябрь", divbar(PC.map(p => p.p), PC.map(p => p.dprice), { our: i => PC[i].our }) + whyList(PC),
+    "Переоценка – изменение цен лотов, которые были в продаже и в октябре, и в ноябре (сравнение по каждому лоту). Структура – выбытие лотов (продажи, снятие) и вывод новых. Изменения меньше 0,3% не расшифровываются.");
   h += slides(OCT[k].adj, "Приведённые цены экспозиции и сделок – из отчёта за октябрь 2026 (расчёт с поправками на отделку, площадь и доп. скидки, в выгрузках Объектива этих данных нет).");
 
   // сделки
@@ -234,8 +262,8 @@ function pageLoc(k) {
   h += `<h2>Сделки за ноябрь 2026</h2><div class="asof">ДДУ + ДКП, по дате договора</div>`;
   h += `<div class="kpis">${kpi(our, "Сделки ноя 26", k === "pulman" ? "—" : K.our_n + " шт.", k === "pulman" ? "данных о сделках пока нет" : "МкМ " + sg(K.our_dn) + ` (окт. – ${K.our_n_prev})`, true)}${kpi("КО", "Сделки ноя 26", K.ko_n + " шт.")}${kpi(our, "Ср. цена м² сделок ноя 26", K.our_price != null ? nf(K.our_price) + " тыс. ₽" : "—", K.our_dprice != null ? "МкМ " + sg(K.our_dprice) : "", true)}${kpi("КО", "Ср. цена м² сделок ноя 26", nf(K.ko_price) + " тыс. ₽", "МкМ " + sg(K.ko_dprice))}</div>`;
   h += card("Сделки в локации по месяцам, шт.", legend([["var(--blue)", "Сделки локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
-    vbar({ labels: M, values: DS.map(s => s.n), color: i => i === CUR ? "var(--blue2)" : "var(--blue)", under: i => DS[i].our ? nf(100 * DS[i].our / DS[i].n) + "%" : "", tip: i => `${M[i]}: ${DS[i].n} сделок, ${our} – ${DS[i].our}` }),
-    "Ноябрь (светлый столбец) – предварительные данные.");
+    vbar({ labels: M, values: DS.map(s => s.n), color: i => i === CUR ? "var(--blue2)" : "var(--blue)", under: i => DS[i].our ? nf(100 * DS[i].our / DS[i].n) + "%" : "", mid: i => DS[i].dn != null ? sg(DS[i].dn) : "", midInk: i => i === CUR, tip: i => `${M[i]}: ${DS[i].n} сделок${DS[i].dn != null ? " (" + sg(DS[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${DS[i].our}` }),
+    "В середине столбца – изменение к предыдущему месяцу. Ноябрь (светлый столбец) – предварительные данные.");
   h += `<div class="grid2">` + card("Сделки, средняя цена м², тыс. ₽: наш проект и конкуренты", legend([["var(--red)", our], ["var(--blue)", "КО"]]) +
     line(M, [{ name: "КО", color: "var(--blue)", values: DS.map(s => s.ko_price) }].concat(k === "pulman" ? [] : [{ name: our, color: "var(--red)", values: DS.map(s => s.our_price) }]), { d: 0, w: 600, h: 260 })) +
     card("Сделки, средняя цена м² по локации, тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: DS.map(s => s.price) }], { all: true, w: 600, h: 260, d: 0 })) + `</div>`;
