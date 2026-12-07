@@ -250,7 +250,7 @@ function whyList(PC) {
   return s + "</ul>";
 }
 // ---------- интерактивная карта (Яндекс.Карты JS API 2.1) ----------
-const YMAPS_KEY = ""; // ключ JavaScript API Яндекс.Карт (developer.tech.yandex.ru); пусто – без ключа
+const YMAPS_KEY = "f3895fb5-7080-4602-b62f-04f56a505a53"; // ключ JavaScript API Яндекс.Карт (developer.tech.yandex.ru); пусто – без ключа
 const MAPC = { our: "red", "бизнес": "orange", "премиум": "violet", def: "blue" };
 const MAPCSS = { red: "#e6312f", blue: "#1e98ff", orange: "#ff931e", violet: "#b51eff" };
 function mapPts(k) {
