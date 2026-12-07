@@ -311,6 +311,50 @@ document.addEventListener("click", e => {
   else { M_.map.balloon.close(); M_.fit(); }
   b.closest(".mapbox").querySelectorAll("li").forEach(l => l.classList.toggle("sel", !!p && l.dataset.mapGo === b.dataset.mapGo));
 });
+// ---------- приведённые цены экспозиции ----------
+const pf = (x, d = 1) => nf(100 * x, d) + "%";
+const sg0 = x => Math.round(x) === 0 ? "0%" : sg(Math.round(x), 0); // отклонение в целых %
+function trendChart(T, base) {
+  const W = 600, H = 300, pl = 44, pr = 16, pt = 16, pb = 34, P = Object.entries(T.pts);
+  const xs = P.map(([, v]) => v.area), ys = P.map(([, v]) => v.price), f = x => T.a * x * x + T.b * x + T.c;
+  const x0 = Math.floor(Math.min(...xs, base) / 10) * 10 - 5, x1 = Math.ceil(Math.max(...xs, base) / 10) * 10 + 5;
+  const cy = []; for (let x = x0; x <= x1; x += 1) cy.push(f(x));
+  const y0 = Math.floor(Math.min(...ys, ...cy) / 5) * 5 - 5, y1 = Math.ceil(Math.max(...ys, ...cy) / 5) * 5 + 5;
+  const X = x => pl + (x - x0) / (x1 - x0) * (W - pl - pr), Y = y => pt + (y1 - y) / (y1 - y0) * (H - pt - pb);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Тренд цены м² от площади">`;
+  for (let y = y0; y <= y1; y += 10) s += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${Y(y)}" y2="${Y(y)}"/><text x="${pl - 6}" y="${Y(y) + 4}" text-anchor="end">${y}</text>`;
+  for (let x = Math.ceil(x0 / 20) * 20; x <= x1; x += 20) s += `<text x="${X(x)}" y="${H - 12}" text-anchor="middle">${x} м²</text>`;
+  let d = ""; for (let x = x0; x <= x1; x += 0.5) d += (d ? "L" : "M") + X(x).toFixed(1) + " " + Y(f(x)).toFixed(1);
+  s += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  s += `<line x1="${X(base)}" x2="${X(base)}" y1="${pt}" y2="${H - pb}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="3 3"/><text x="${X(base) + 4}" y="${pt + 10}" style="fill:var(--red)">наш проект ${nf(base)} м²</text>`;
+  P.forEach(([r, v]) => {
+    const used = T.rooms.includes(r);
+    s += `<circle data-tip="${esc(`${r}: ${nf(v.area)} м², ${nf(v.price)} тыс. ₽/м², ${v.n} лот.${used ? "" : " – не в тренде"}`)}" cx="${X(v.area)}" cy="${Y(v.price)}" r="6" fill="${used ? "var(--blue)" : "var(--card)"}" stroke="var(--blue)" stroke-width="2"/>`;
+    s += `<text class="v" x="${X(v.area)}" y="${Y(v.price) - 11}" text-anchor="middle">${r === "Студия" ? "ст." : r.replace("-комн", "к")}</text>`;
+  });
+  return s + "</svg>";
+}
+function privedSection(k) {
+  const L = D.locs[k], P = L.prived;
+  if (!P) return "";
+  const R = P.rows, T = P.trend, eq = `y = ${nf(T.a, 4)}·x² ${T.b < 0 ? "–" : "+"} ${nf(Math.abs(T.b), 4)}·x + ${nf(T.c, 2)}`;
+  const notIn = Object.keys(T.pts).filter(r => !T.rooms.includes(r));
+  let h = `<h2>Приведённые цены экспозиции</h2><div class="asof">На 30.11.2026 · цены приведены к отделке white box (под чистовую) и к средней площади экспозиции ${esc(P.base)} – ${nf(P.base_area)} кв. м, с учётом доп. скидок</div>`;
+  h += card("Приведённая средняя цена м², тыс. ₽", hbar(R.map(r => ({ label: r.name, value: r.adj, our: r.our, note: r.our ? "" : sg0(100 * r.vs), tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м² (${sg0(100 * r.vs)} к ${P.base}), ${r.n} лот.` })), { d: 1, w: 1000, lw: 330 }),
+    "Подпись – отклонение от нашего проекта. " + [
+      R.filter(r => r.disc).length ? "Доп. скидки: " + R.filter(r => r.disc).map(r => `${esc(r.name)} – ${pf(r.disc, r.disc * 100 % 1 ? 1 : 0)}`).join(", ") + "." : "",
+      R.filter(r => r.fin).length ? "Корр-ка на отделку (до white box): " + R.filter(r => r.fin).map(r => `${esc(r.name)} – ${nf(r.fin)} тыс. ₽/м²${r.fin_share < 0.999 ? ` (${esc(r.fin_key.match(/\((.*)\)/)[1])}: ${n0(100 * r.fin_share)}% площади)` : ""}`).join(", ") + "." : ""].join(" "));
+  h += `<div class="grid2">` + card("Тренд: цена м² от площади (экспозиция локации)", trendChart(T, P.base_area),
+    `Точки – средняя площадь и средневзвешенная цена м² по комнатности (экспозиция локации на 30.11.2026). Тренд – полином 2-й степени по: ${T.rooms.join(", ")}; ${eq}, R² = ${nf(T.r2, 3)}.` +
+    (notIn.length ? ` Не учтены (пустые точки): ${notIn.join(", ")} – с ними линия тренда заметно хуже описывает фактические значения.` : "") + " Комнатности менее чем с 20 лотами не показываются.") +
+    card("Как считается", `<ul class="concl" style="font-size:14px">
+<li>Средняя цена м² проекта (очереди) – средневзвешенная по экспозиции Объектива, за вычетом доп. скидки и с поправкой на отделку (лист «Исх»).</li>
+<li>Поправка на площадь: цена × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь проекта) – так цена пересчитывается к средней площади нашего проекта.</li>
+<li>Отклонение – приведённая цена проекта к приведённой цене ${esc(P.base)}${P.base.endsWith(".") ? "" : "."}</li></ul>`) + `</div>`;
+  h += card("Расчёт приведённых цен", table(["Проект / очередь", "Лотов", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Доп. скидка", "Корр-ка на отделку, тыс. ₽/м²", "Цена с учётом скидки и отделки", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту"],
+    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), r.n, nf(r.area), nf(r.price), r.disc ? pf(r.disc, r.disc * 100 % 1 ? 1 : 0) : "—", r.fin ? nf(r.fin) : "—", nf(r.price_net), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg0(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }] }))));
+  return h;
+}
 function pageLoc(k) {
   const L = D.locs[k], E = L.expo, X = E.kpi, S = E.series, DL = L.deals, K = DL.kpi, our = L.our, hist = L.hist_our;
   const t = E.rooms[E.rooms.length - 1];
@@ -353,7 +397,8 @@ function pageLoc(k) {
     gbar(PC.map(p => p.p), PC.map(p => p.price_prev), PC.map(p => p.price), { our: i => PC[i].our }));
   h += card("Изменение средней цены м² за ноябрь", divbar(PC.map(p => p.p), PC.map(p => p.dprice), { our: i => PC[i].our }) + whyList(PC),
     "Переоценка – изменение цен лотов, которые были в продаже и в октябре, и в ноябре (сравнение по каждому лоту). Структура – выбытие лотов (продажи, снятие) и вывод новых. Изменения меньше 0,3% не расшифровываются.");
-  h += slides(OCT[k].adj, "Приведённые цены экспозиции и сделок – из отчёта за октябрь 2026 (расчёт с поправками на отделку, площадь и доп. скидки, в выгрузках Объектива этих данных нет).");
+  h += privedSection(k);
+  h += slides(OCT[k].adj.slice(L.prived ? 1 : 0), L.prived ? "Приведённые цены сделок – из отчёта за октябрь 2026." : "Приведённые цены экспозиции и сделок – из отчёта за октябрь 2026 (расчёт с поправками на отделку, площадь и доп. скидки, в выгрузках Объектива этих данных нет).");
 
   // сделки
   const DS = DL.series;
@@ -428,6 +473,7 @@ function pageMeth() {
 <li><b>Сделки</b> – «Сделки (ДДУ+ДКП)», период 01.12.2025 – 30.11.2026, месяц – по дате договора. Цена сделок за м² – сумма расчётных бюджетов / сумма площадей. Ипотека – обременение «Ипотека» / «Ипотека в силу закона».</li>
 <li><b>Милый дом (BAZA)</b> – учитываются только ДДУ: ДКП по сданной 1-й очереди (переоформления) не включаются, как в прошлых отчётах.</li>
 <li><b>Пульман</b> – прайс «РЖД: прайс, планы, ДЦО» → «Прайс»: лоты со статусом «Свободно», цена – «Цена с макс. скидкой», площадь – с коэф. 0,3/0,5. Истории цен и сделок по Пульману нет, поэтому изменения месяц к месяцу в локации Пульман считаются по конкурентам.</li>
+<li><b>Приведённые цены экспозиции</b> (Алиса, Милый дом, ДНК) – средневзвешенная цена м² проекта/очереди за вычетом доп. скидки, с корр-кой на отделку до white box (лист «Исх»), приведённая к средней площади нашего проекта по тренду «цена м² от площади» (полином 2-й степени по средним по комнатности в экспозиции локации; 3- и 4-комн берутся, только если тренд не разворачивается вверх в пределах точек и R² ≥ 0,9; комнатности менее чем с 20 лотами не учитываются).</li>
 <li><b>Состав локаций</b> – лист «Исх» таблицы «Ежемес. отчет».</li>
 <li><b>Ноябрь</b> – сделки предварительные: выгрузка от 04.12.2026, регистрация части договоров ещё не завершена.</li>
 <li><b>Слайды из отчёта за октябрь</b> (карты, общая информация, приведённые цены, скидки, ипотека, рассрочки, бонусы, агентское вознаграждение, рынок Екатеринбурга) перенесены без изменений.</li></ul>`);
