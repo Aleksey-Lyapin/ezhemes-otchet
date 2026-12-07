@@ -207,6 +207,27 @@ function whyText(w) {
   }
   return parts.sort((a, b) => b[0] - a[0]).map(p => p[1]).join("; ");
 }
+// за счёт чего изменилась экспозиция локации по месяцам
+function expoWhyList(S, our) {
+  const corp = c => (/^[\d.\s]+$/.test(c) ? "корп. " + c : c.length > 30 ? c.slice(0, 29) + "…" : c);
+  const nm = it => `<span${it.p === our ? ' style="color:var(--red);font-weight:600"' : ""}>${esc(it.p)}</span>`;
+  const one = it => {
+    let t = `${nm(it)} ${sgi(it.d)}`;
+    if (it.tag === "new") t += " (новый проект в продаже)";
+    else if (it.tag === "back") t += " (вернулся в срез Объектива)";
+    else if (it.tag === "gone") t += it.n0 >= 30 ? " (нет в срезе Объектива)" : " (лотов в продаже не осталось)";
+    else if (it.corp) t += ` (старт продаж: ${it.corp.map(corp).join(", ")})`;
+    return t;
+  };
+  const rows = S.map((s, i) => [s, i]).filter(([s]) => s.why).map(([s, i]) => {
+    const w = s.why;
+    let t = w.main.length ? w.main.map(one).join(", ") : "изменения распределены по проектам без явного лидера";
+    if (w.opp.length) t += `; при этом ${w.d < 0 ? "рост" : "снижение"}: ${w.opp.map(one).join(", ")}`;
+    if (w.our_new) t += `; <span style="color:var(--red);font-weight:600">${esc(our)}</span> +${w.our_new} – впервые в отчёте (прайс)`;
+    return `<li><b>${M[i]}: ${w.our_new ? "конкуренты " : ""}${sgi(w.d)} шт. (${sg(s.dn)})</b> – ${t}.</li>`;
+  });
+  return `<ul class="concl why">${rows.join("")}</ul>`;
+}
 function whyList(PC) {
   const rows = PC.filter(p => p.why && Math.abs(p.why.tot) >= 0.3).sort((a, b) => Math.abs(b.why.tot) - Math.abs(a.why.tot));
   const rest = PC.filter(p => p.why && Math.abs(p.why.tot) < 0.3);
@@ -227,8 +248,8 @@ function pageLoc(k) {
   h += `<h2>Объём предложения</h2><div class="asof">На 30.11.2026</div>`;
   h += `<div class="kpis">${kpi(our, "Экспозиция ноя 26", n0(X.our_n) + " шт.", "", true)}${kpi("КО", "Экспозиция ноя 26", n0(X.ko_n) + " шт.")}${kpi(our, "Ср. цена м² ноя 26", nf(X.our_price) + " тыс. ₽", X.our_price_d != null ? "МкМ " + sg(X.our_price_d) : k === "pulman" ? "цена с макс. скидкой" : "", true)}${kpi("КО", "Ср. цена м² ноя 26", nf(X.ko_price) + " тыс. ₽", "МкМ " + sg(X.ko_price_d))}</div>`;
   h += card("Экспозиция локации по месяцам, шт.", legend([["var(--blue)", "Экспозиция локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
-    vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", mid: i => S[i].dn != null ? sg(S[i].dn) : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов${S[i].dn != null ? " (" + sg(S[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${S[i].our}` }),
-    "В середине столбца – изменение к предыдущему месяцу. " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца."));
+    vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", mid: i => S[i].dn != null ? sg(S[i].dn) : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов${S[i].dn != null ? " (" + sg(S[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${S[i].our}` }) + expoWhyList(S, our),
+    "В середине столбца – изменение к предыдущему месяцу. Пояснения – проекты с наибольшим вкладом в изменение (изменение числа лотов в продаже, шт.). " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца."));
   h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
     ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ"],
     E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
