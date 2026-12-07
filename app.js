@@ -249,6 +249,68 @@ function whyList(PC) {
   if (rest.length) s += `<li><b>Без существенных изменений (менее ±0,3%)</b> – ${rest.map(p => esc(p.p)).join(", ")}.</li>`;
   return s + "</ul>";
 }
+// ---------- интерактивная карта (Яндекс.Карты JS API 2.1) ----------
+const YMAPS_KEY = ""; // ключ JavaScript API Яндекс.Карт (developer.tech.yandex.ru); пусто – без ключа
+const MAPC = { our: "red", "бизнес": "orange", "премиум": "violet", def: "blue" };
+const MAPCSS = { red: "#e6312f", blue: "#1e98ff", orange: "#ff931e", violet: "#b51eff" };
+function mapPts(k) {
+  let n = 0; const seen = {};
+  return D.locs[k].map.map(m => {
+    const p = { ...m, num: m.our ? null : ++n, col: m.our ? MAPC.our : (MAPC[m.cls] || MAPC.def) };
+    if (p.lat != null) { const key = p.lat.toFixed(4) + "," + p.lon.toFixed(4); const c = seen[key] = (seen[key] || 0) + 1; if (c > 1) p.lon += 0.0006 * (c - 1); } // одна точка у двух продавцов – сдвиг
+    return p;
+  });
+}
+function mapCard(k) {
+  const pts = mapPts(k), miss = pts.filter(p => p.lat == null);
+  const li = p => `<li class="${p.our ? "our" : ""}${p.lat == null ? " off" : ""}" ${p.lat != null ? `data-map-go="${k}|${esc(p.p)}" title="Показать на карте"` : ""}>` +
+    `<span class="mk" style="background:${MAPCSS[p.col]}">${p.our ? "★" : p.num}</span><span class="nm">${esc(p.p)}${p.cls ? ` <i>${esc(p.cls)}</i>` : ""}${p.approx ? ` <i title="Точка по улице из адреса в Объективе">≈ приблизительно</i>` : ""}</span>` +
+    `<span class="st">${p.n ? n0(p.n) + " лот. · " + nf(p.price) : "—"}</span></li>`;
+  return card("Конкуренты на карте",
+    `<div class="mapbox"><div class="mapw" id="map-${k}" data-k="${k}"><div class="note" style="padding:16px">Загрузка карты…</div></div>` +
+    `<div class="maplist"><button class="mapall" data-map-go="${k}|">Показать все проекты</button><ol>${pts.map(li).join("")}</ol>` +
+    `<div class="legend" style="margin-top:8px">${[["red", "наш проект"], ["blue", "комфорт / стандарт"], ["orange", "бизнес"]].map(([c, t]) => `<span><i style="background:${MAPCSS[c]}"></i>${t}</span>`).join("")}</div></div></div>`,
+    "Карта – Яндекс.Карты. Точки ЖК – по карточкам в Яндекс.Картах и октябрьским картам конкурентов; «≈» – точка по улице из адреса в Объективе. В списке – экспозиция на 30.11.2026: лотов · средневзвешенная цена м², тыс. ₽; класс – по Объективу. Нажмите на проект в списке или на метку, чтобы увидеть данные." +
+    (miss.length ? ` Нет на карте (точка не определена): ${miss.map(p => esc(p.p)).join(", ")}.` : ""));
+}
+let ymapsP = null;
+function loadYmaps() {
+  if (!ymapsP) ymapsP = new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = "https://api-maps.yandex.ru/2.1/?lang=ru_RU" + (YMAPS_KEY ? "&apikey=" + YMAPS_KEY : "");
+    sc.onload = () => ymaps.ready(ok); sc.onerror = bad; document.head.appendChild(sc);
+  });
+  return ymapsP;
+}
+const MAPS = {};
+function initMaps() {
+  document.querySelectorAll(".mapw[id^=map-]").forEach(el => {
+    const k = el.dataset.k;
+    loadYmaps().then(() => {
+      el.innerHTML = "";
+      const map = new ymaps.Map(el, { center: [56.83, 60.62], zoom: 13, controls: ["zoomControl", "fullscreenControl", "typeSelector"] }, { suppressMapOpenBlock: true });
+      map.behaviors.disable("scrollZoom");
+      const marks = {};
+      mapPts(k).filter(p => p.lat != null).forEach(p => {
+        const body = `<b>${esc(p.p)}</b>${p.our ? " – наш проект" : ""}<br>${p.cls ? "Класс: " + esc(p.cls) + "<br>" : ""}` +
+          (p.n ? `Экспозиция на 30.11.2026: ${n0(p.n)} лот.<br>Средневзвешенная цена м²: ${nf(p.price)} тыс. ₽` : "Нет лотов в экспозиции") + (p.approx ? "<br><i>Точка приблизительная (по улице)</i>" : "");
+        const pm = new ymaps.Placemark([p.lat, p.lon], { iconContent: p.our ? "" : String(p.num), iconCaption: p.our ? p.p : "", hintContent: p.p, balloonContent: body },
+          { preset: p.our ? "islands#redHomeCircleIcon" : `islands#${p.col}CircleIcon`, zIndex: p.our ? 1000 : 100 });
+        map.geoObjects.add(pm); marks[p.p] = pm;
+      });
+      const fit = () => map.setBounds(map.geoObjects.getBounds(), { checkZoomRange: true, zoomMargin: 36 });
+      fit();
+      MAPS[k] = { map, marks, fit };
+    }).catch(() => { el.innerHTML = '<div class="note" style="padding:16px">Не удалось загрузить Яндекс.Карты.</div>'; });
+  });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-map-go]"); if (!b) return;
+  const [k, p] = b.dataset.mapGo.split("|"), M_ = MAPS[k]; if (!M_) return;
+  if (p && M_.marks[p]) { M_.map.setCenter(M_.marks[p].geometry.getCoordinates(), 16, { duration: 300 }).then(() => M_.marks[p].balloon.open()); }
+  else { M_.map.balloon.close(); M_.fit(); }
+  b.closest(".mapbox").querySelectorAll("li").forEach(l => l.classList.toggle("sel", !!p && l.dataset.mapGo === b.dataset.mapGo));
+});
 function pageLoc(k) {
   const L = D.locs[k], E = L.expo, X = E.kpi, S = E.series, DL = L.deals, K = DL.kpi, our = L.our, hist = L.hist_our;
   const t = E.rooms[E.rooms.length - 1];
@@ -256,14 +318,15 @@ function pageLoc(k) {
   h += `<div class="warn">Сделки за ноябрь – предварительные: выгрузка Объектива от 04.12.2026, часть договоров ноября ещё не зарегистрирована и появится в следующих выгрузках.</div>`;
   h += card("Основные выводы", `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3><ul class="concl">${expoText(k).map(x => `<li>${x}</li>`).join("")}</ul><h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3><ul class="concl">${dealsText(k).map(x => `<li>${x}</li>`).join("")}</ul>`);
   h += card("Конкуренты в локации", `<div class="chips">${L.list.map(p => `<span class="${p === our || (k === "md" && p === "Милый дом (BAZA)") ? "our" : ""}">${esc(p)}</span>`).join("")}</div>`);
-  h += slides(OCT[k].comp, "Карта и общая информация о конкурентах – из отчёта за октябрь 2026.");
+  h += mapCard(k);
+  h += slides(OCT[k].comp.slice(1), "Общая информация о конкурентах – из отчёта за октябрь 2026.");
 
   // объём предложения
   h += `<h2>Объём предложения</h2><div class="asof">На 30.11.2026</div>`;
   h += `<div class="kpis">${kpi(our, "Экспозиция ноя 26", n0(X.our_n) + " шт.", "", true)}${kpi("КО", "Экспозиция ноя 26", n0(X.ko_n) + " шт.")}${kpi(our, "Ср. цена м² ноя 26", nf(X.our_price) + " тыс. ₽", X.our_price_d != null ? "МкМ " + sg(X.our_price_d) : k === "pulman" ? "цена с макс. скидкой" : "", true)}${kpi("КО", "Ср. цена м² ноя 26", nf(X.ko_price) + " тыс. ₽", "МкМ " + sg(X.ko_price_d))}</div>`;
   h += card("Экспозиция локации по месяцам, шт.", legend([["var(--blue)", "Экспозиция локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
     vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", mid: i => S[i].dn != null ? sg(S[i].dn) : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов${S[i].dn != null ? " (" + sg(S[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${S[i].our}` }) + expoWhyList(S, our),
-    "В середине столбца – изменение к предыдущему месяцу. Пояснения – проекты с наибольшим вкладом в изменение (изменение числа лотов в продаже, шт.). " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца." : "Срезы экспозиции – на последний день месяца."));
+    "В середине столбца – изменение к предыдущему месяцу. Пояснения – проекты с наибольшим вкладом в изменение (изменение числа лотов в продаже, шт.). " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца (сентябрь – на 29.09)." : "Срезы экспозиции – на последний день месяца (сентябрь – на 29.09)."));
   h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
     ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ"],
     E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
@@ -360,7 +423,7 @@ function pageEkb() {
 function pageMeth() {
   return `<h2>Методика</h2>` + card("", `<ul class="concl">
 <li><b>Источник</b> – объектив.рф → Отчёты: «Сквозные», «Поквартирные», группа «Наши конкуренты» (все проекты), первичный рынок, жильё. Таблица «Ежемес. отчет», листы «Экспозиция ДД.ММ.ГГГГ» и «Сделки 01.12.2025-30.11.2026».</li>
-<li><b>Экспозиция</b> – срез «Предложение» → «Лоты» на последний день месяца (31.12.2025 … 30.11.2026). Сравнение с прошлым месяцем – в текущем составе проектов локации.</li>
+<li><b>Экспозиция</b> – срез «Предложение» → «Лоты» на последний день месяца (31.12.2025 … 30.11.2026). Сентябрь – срез на 29.09.2026: на 30.09 в Объективе пропал проект Чаадаев; в срезе на 29.09 нет проекта Библиотечная 41, его лоты взяты из среза на 30.09. Сравнение с прошлым месяцем – в текущем составе проектов локации.</li>
 <li><b>Цена экспозиции</b> – средневзвешенная: сумма стоимостей лотов («Цена предложения») / сумма площадей («Площадь (Сводная)»), по прайсам, без учёта скидок; площадь – среднее «Площадь (Сводная)».</li>
 <li><b>Сделки</b> – «Сделки (ДДУ+ДКП)», период 01.12.2025 – 30.11.2026, месяц – по дате договора. Цена сделок за м² – сумма расчётных бюджетов / сумма площадей. Ипотека – обременение «Ипотека» / «Ипотека в силу закона».</li>
 <li><b>Милый дом (BAZA)</b> – учитываются только ДДУ: ДКП по сданной 1-й очереди (переоформления) не включаются, как в прошлых отчётах.</li>
@@ -377,6 +440,7 @@ function render() {
   document.getElementById("nav").innerHTML = TABS.map(([id, t]) => `<a href="#${id}" class="${id === key ? "on" : ""}">${t}</a>`).join("");
   const app = document.getElementById("app");
   app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : key === "meth" ? pageMeth() : pageLoc(key);
+  initMaps();
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", render);
