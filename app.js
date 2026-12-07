@@ -367,7 +367,7 @@ function plookup(d, item, proj) {
   for (const [k, v] of Object.entries(d)) if (pnorm(k) === ni) return [k, v];
   for (const [k, v] of Object.entries(d)) {
     const nk = pnorm(noBaza(k));
-    if (nk && (ni.startsWith(nk + " ") || (nk === pnorm(noBaza(proj)) && ni.startsWith(nk)))) return [k, v];
+    if (nk && nk === pnorm(noBaza(proj)) && ni.startsWith(nk)) return [k, v]; // скидка на проект целиком – только его очередям
   }
   return [null, 0];
 }
