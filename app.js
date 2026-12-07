@@ -44,20 +44,33 @@ function vbar(o) {
   });
   return s + "</svg>";
 }
+const tw = (s, px = 12) => String(s).length * px * 0.62; // оценка ширины текста
+// подписи категорий под столбцами: перенос по ширине столбца, при длинном слове – меньше шрифт
+function catLabels(labels, bw, fs0) {
+  return labels.map(l => {
+    const maxc = Math.max(5, Math.floor((bw - 6) / (fs0 * 0.62)));
+    const lines = wrapLabel(l, maxc, 4), longest = Math.max(...lines.map(t => t.length));
+    return { lines, fs: Math.min(fs0, (bw - 6) / (longest * 0.62)) };
+  });
+}
 function hbar(items, o = {}) {
-  const W = o.w || 1000, rh = 30, L = o.lw || Math.round(W * 0.3), H = items.length * rh + 6;
-  const max = Math.max(...items.map(i => i.value || 0)) * 1.15 || 1;
+  const W = o.w || 1000, L = o.lw || Math.round(W * 0.3);
+  const lab = items.map(it => tw(it.label) > L - 14 ? wrapLabel(it.label, Math.floor((L - 14) / (12 * 0.62)), 2) : [String(it.label)]);
+  const rh = lab.some(l => l.length > 1) ? 40 : 30, H = items.length * rh + 6;
+  const R = Math.max(...items.map(it => tw(nf(it.value, o.d ?? 1), 12.5) + (it.note ? tw(" " + it.note) : 0))) + 14;
+  const max = Math.max(...items.map(i => i.value || 0)) || 1;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
   items.forEach((it, k) => {
-    const y = k * rh + 4, w = (it.value || 0) / max * (W - L - 90);
-    s += `<text x="${L - 10}" y="${y + 18}" text-anchor="end" ${it.our ? 'style="fill:var(--red);font-weight:600"' : ""}>${esc(it.label)}</text>`;
-    s += `<rect data-tip="${esc(it.tip || it.label + ": " + nf(it.value, o.d ?? 1))}" x="${L}" y="${y + 3}" width="${Math.max(w, 1)}" height="${rh - 10}" rx="4" fill="${it.our ? "var(--red)" : "var(--blue)"}"/>`;
-    s += `<text class="v" x="${L + w + 8}" y="${y + 18}">${nf(it.value, o.d ?? 1)}${it.note ? ` <tspan style="fill:var(--ink3);font-weight:400">${esc(it.note)}</tspan>` : ""}</text>`;
+    const y = k * rh + 4, w = (it.value || 0) / max * (W - L - R), cy = y + rh / 2;
+    lab[k].forEach((t, j) => s += `<text x="${L - 10}" y="${cy + 4 + (j - (lab[k].length - 1) / 2) * 15}" text-anchor="end" ${it.our ? 'style="fill:var(--red);font-weight:600"' : ""}>${esc(t)}</text>`);
+    s += `<rect data-tip="${esc(it.tip || it.label + ": " + nf(it.value, o.d ?? 1))}" x="${L}" y="${cy - 10}" width="${Math.max(w, 1)}" height="20" rx="4" fill="${it.our ? "var(--red)" : "var(--blue)"}"/>`;
+    s += `<text class="v" x="${L + w + 8}" y="${cy + 4}">${nf(it.value, o.d ?? 1)}${it.note ? ` <tspan style="fill:var(--ink3);font-weight:400">${esc(it.note)}</tspan>` : ""}</text>`;
   });
   return s + "</svg>";
 }
 function gbar(labels, a, b, o = {}) {
-  const W = 1000, H = 300, pt = 26, pb = 64, n = labels.length, bw = W / n;
+  const W = 1000, n = labels.length, bw = W / n, fs = n > 12 ? 10 : 11.5, CL = catLabels(labels, bw, fs);
+  const pt = 26, pb = 22 + Math.max(...CL.map(c => c.lines.length)) * 14, H = 236 + pb;
   const all = a.concat(b).filter(v => v != null), mn = Math.min(...all) * 0.85, mx = Math.max(...all) * 1.04;
   const Y = v => H - pb - (v - mn) / (mx - mn) * (H - pt - pb);
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}"><line class="gl" x1="0" x2="${W}" y1="${H - pb}" y2="${H - pb}"/>`;
@@ -69,13 +82,14 @@ function gbar(labels, a, b, o = {}) {
       s += `<rect data-tip="${esc(l + ", " + nm + ": " + nf(v) + " тыс. ₽/м²")}" x="${x}" y="${y}" width="${w}" height="${H - pb - y}" rx="3" fill="${c}"/>`;
       s += `<text class="v" x="${x + w / 2}" y="${y - 5}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px">${n0(v)}</text>`;
     });
-    wrapLabel(l, 14).forEach((t, k) => s += `<text x="${x0 + w}" y="${H - pb + 16 + k * 14}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
+    CL[i].lines.forEach((t, k) => s += `<text x="${i * bw + bw / 2}" y="${H - pb + 16 + k * 14}" text-anchor="middle" style="font-size:${CL[i].fs}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
   });
   return s + "</svg>";
 }
 function divbar(labels, vals, o = {}) {
-  const W = 1000, H = 230, pb = 64, n = labels.length, bw = W / n, mx = Math.max(1, ...vals.map(v => Math.abs(v || 0))) * 1.25;
-  const z = (H - pb) / 2 + 8, sc = (H - pb - 30) / 2 / mx;
+  const W = 1000, n = labels.length, bw = W / n, fs = n > 12 ? 10 : 11.5, CL = catLabels(labels, bw, fs);
+  const P = 166, pb = 26 + Math.max(...CL.map(c => c.lines.length)) * 14, H = P + pb, mx = Math.max(1, ...vals.map(v => Math.abs(v || 0))) * 1.25;
+  const z = P / 2 + 8, sc = (P - 30) / 2 / mx;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}"><line class="gl" x1="0" x2="${W}" y1="${z}" y2="${z}"/>`;
   labels.forEach((l, i) => {
     const v = vals[i], x = i * bw + bw * 0.2, w = bw * 0.6;
@@ -84,7 +98,7 @@ function divbar(labels, vals, o = {}) {
       s += `<rect data-tip="${esc(l + ": " + sg(v))}" x="${x}" y="${y}" width="${w}" height="${Math.max(h, 1)}" rx="3" fill="${v >= 0 ? "var(--up)" : "var(--down)"}" opacity=".75"/>`;
       s += `<text class="v" x="${x + w / 2}" y="${v >= 0 ? y - 5 : y + h + 14}" text-anchor="middle" style="font-size:11.5px">${sg(v)}</text>`;
     }
-    wrapLabel(l, 14).forEach((t, k) => s += `<text x="${x + w / 2}" y="${H - pb + 20 + k * 14}" text-anchor="middle" style="font-size:${n > 12 ? 10 : 11.5}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
+    CL[i].lines.forEach((t, k) => s += `<text x="${x + w / 2}" y="${P + 20 + k * 14}" text-anchor="middle" style="font-size:${CL[i].fs}px;${o.our && o.our(i) ? "fill:var(--red);font-weight:600" : ""}">${esc(t)}</text>`);
   });
   return s + "</svg>";
 }
@@ -109,12 +123,12 @@ function line(labels, series, o = {}) {
   labels.forEach((l, i) => s += `<rect data-tip="${esc(l + ": " + series.map(se => se.name + " " + nf(se.values[i], o.d ?? 1)).join(" · "))}" x="${X(i) - (W - pl - pr) / (n - 1) / 2}" y="0" width="${(W - pl - pr) / (n - 1)}" height="${H - pb}" fill="transparent"/>`);
   return s + "</svg>";
 }
-function wrapLabel(s, n) {
+function wrapLabel(s, n, maxLines = 3) {
   const w = String(s).split(" "), out = [];
   let cur = "";
   w.forEach(t => { if ((cur + " " + t).trim().length > n && cur) { out.push(cur); cur = t; } else cur = (cur + " " + t).trim(); });
   if (cur) out.push(cur);
-  return out.slice(0, 3);
+  return out.slice(0, maxLines);
 }
 function table(head, rows, o = {}) {
   let s = `<div class="tw"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
