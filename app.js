@@ -334,12 +334,128 @@ function trendChart(T, base) {
   });
   return s + "</svg>";
 }
+// --- пересчёт по «Исх» на странице (порт tools/prived.py) ---
+function csvParse(t) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const pnum = v => { const x = parseFloat(String(v ?? "").replace(/[\s\u00a0%]/g, "").replace(",", ".")); return isNaN(x) ? 0 : x; };
+function parseIsh(text) {
+  const disc = {}, fin = {}, lst = []; let mode = null;
+  csvParse(text).forEach(r => {
+    const g = (r[6] || "").trim(), h = (r[7] || "").trim();
+    if (g.startsWith("Доп. скидка")) { mode = "d"; return; }
+    if (g.startsWith("Корр-ка на отделку")) { mode = "f"; return; }
+    if (g.startsWith("Перечень проектов")) { mode = "l"; return; }
+    if (!g || g === "Проект") return;
+    if (mode === "d") disc[g] = pnum(h) / 100; else if (mode === "f") fin[g] = pnum(h) / 1000; else if (mode === "l") lst.push(g);
+  });
+  return { disc, fin, lst };
+}
+const pnorm = s => String(s).toLowerCase().replace(/ё/g, "е").replace(/очередь/g, "оч.").replace(/квартал/g, "кв").replace(/-/g, " ").replace(/[^a-zа-я0-9]+/g, " ").trim();
+const noBaza = s => String(s).replace(/\s*\(BAZA\)/g, "");
+function plookup(d, item, proj) {
+  const ni = pnorm(item);
+  for (const [k, v] of Object.entries(d)) if (pnorm(k) === ni) return [k, v];
+  for (const [k, v] of Object.entries(d)) {
+    const nk = pnorm(noBaza(k));
+    if (nk && (ni.startsWith(nk + " ") || (nk === pnorm(noBaza(proj)) && ni.startsWith(nk)))) return [k, v];
+  }
+  return [null, 0];
+}
+function resolveItem(item, projects) {  // строка перечня → [проект, корпуса|null]
+  const G = D.prived_cfg.groups[item];
+  if (G) return G;
+  const m = item.match(/^(.*?)\s+((?:\d+(?:\s*(?:,|и)\s*)?)+)\s*(оч\.?|очередь|корп\.?|корпус)$/i);
+  const base = m ? m[1] : item, corp = m ? m[2].split(/\s*(?:,|и)\s*/).filter(Boolean) : null;
+  const p = projects.find(x => pnorm(x) === pnorm(base)) || projects.find(x => pnorm(noBaza(x).replace(/\s*\(.*\)/, "")) === pnorm(base));
+  return p ? [p, corp] : null;
+}
+function polyfit2(X, Y) {
+  const S = [0, 1, 2].map(i => [0, 1, 2].map(j => X.reduce((a, x) => a + x ** (i + j), 0))), T = [0, 1, 2].map(i => X.reduce((a, x, n) => a + Y[n] * x ** i, 0));
+  const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d = det(S), co = [0, 1, 2].map(k => det(S.map((row, i) => row.map((v, j) => j === k ? T[i] : v))) / d);
+  return { a: co[2], b: co[1], c: co[0] };
+}
+function ptrend(pts, lo, hi) {
+  const cands = [];
+  [ROOMS, ROOMS.slice(0, 4), ROOMS.slice(0, 3), ROOMS.slice(1), ROOMS.slice(1, 4)].forEach(st => {
+    if (!st.every(r => pts[r])) return;
+    const X = st.map(r => pts[r].area), Y = st.map(r => pts[r].price), { a, b, c } = polyfit2(X, Y);
+    const f = X.map(x => a * x * x + b * x + c), ym = Y.reduce((p, y) => p + y, 0) / Y.length;
+    const r2 = 1 - Y.reduce((p, y, i) => p + (y - f[i]) ** 2, 0) / Y.reduce((p, y) => p + (y - ym) ** 2, 0);
+    const dec = [lo, hi].every(x => 2 * a * x + b < 0), strict = [Math.min(lo, ...X), Math.max(hi, ...X)].every(x => 2 * a * x + b < 0);
+    cands.push({ rooms: st, a, b, c, r2, dec, strict, n: st.length });
+  });
+  const by = (p, q) => (q.n - p.n) || (q.r2 - p.r2);
+  const ok = cands.filter(t => t.strict && t.r2 >= 0.9).length ? cands.filter(t => t.strict && t.r2 >= 0.9) : cands.filter(t => t.dec && t.r2 >= 0.9);
+  const best = ok.length ? ok.sort(by)[0] : cands.sort((p, q) => (q.dec - p.dec) || (q.r2 - p.r2))[0];
+  return { ...best, pts };
+}
+function computePrived(k, ish) {
+  const L = D.locs[k], R0 = L.prived_raw, cfg = D.prived_cfg;
+  if (!R0 || !cfg.base[k]) return null;
+  const projects = Object.keys(R0.stats), rows = [], skipped = [];
+  ish.lst.forEach(item => {
+    const g = resolveItem(item, L.projects);
+    if (!g) { skipped.push(item); return; }
+    const [proj, corp] = g;
+    if (!L.projects.includes(proj) || !R0.stats[proj]) return;
+    const parts = Object.entries(R0.stats[proj]).filter(([kk]) => !corp || corp.includes(kk)).map(([, v]) => v);
+    const n = parts.reduce((a, v) => a + v.n, 0); if (!n) return;
+    const sa = parts.reduce((a, v) => a + v.sa, 0), sc = parts.reduce((a, v) => a + v.sc, 0);
+    const [dk, dv] = plookup(ish.disc, item, proj);
+    let fk = null, fv = 0, share = 1;
+    for (const [kk, v] of Object.entries(ish.fin)) {
+      const m = kk.match(/^(.*?)\s*\((\d+) (секция|корпус)\)$/), base = m ? m[1] : kk;
+      if (pnorm(base) === pnorm(item) || (pnorm(base) === pnorm(proj) && !corp)) {
+        fk = kk; fv = v;
+        if (m) {
+          const part = m[3] === "секция" ? parts.reduce((a, x) => a + (x.sec[m[2]] || 0), 0)
+            : Object.entries(R0.stats[proj]).filter(([kk2]) => (!corp || corp.includes(kk2)) && kk2 === m[2]).reduce((a, [, x]) => a + x.sa, 0);
+          share = part / sa;
+        }
+        break;
+      }
+    }
+    rows.push({ name: item, proj, n, area: sa / n, price: sc / sa / 1000, disc: dv, disc_key: dk, fin: fv * share, fin_key: fk, fin_share: share, our: item === cfg.base[k] });
+  });
+  const base = rows.find(r => r.our); if (!base) return null;
+  rows.forEach(r => r.price_net = r.price * (1 - r.disc) + r.fin);
+  const areas = rows.map(r => r.area), T = ptrend(R0.pts, Math.min(...areas), Math.max(...areas)), f = x => T.a * x * x + T.b * x + T.c;
+  rows.forEach(r => { r.tr = f(r.area); r.corr = f(base.area) / r.tr - 1; r.adj = r.price_net * (1 + r.corr); });
+  rows.forEach(r => r.vs = r.adj / base.adj - 1);
+  rows.sort((p, q) => q.adj - p.adj);
+  return { base: cfg.base[k], base_area: Math.round(base.area * 10) / 10, rows, trend: { rooms: T.rooms, a: T.a, b: T.b, c: T.c, r2: T.r2, pts: R0.pts }, skipped };
+}
+let ISH = null, ISH_SRC = "сборки сайта", ISH_P = null;
+function ishLive() {
+  if (!ISH_P) ISH_P = fetch(D.prived_cfg.ish_url, { cache: "no-store" }).then(r => { if (!r.ok) throw 0; return r.text(); })
+    .then(t => { const x = parseIsh(t); if (!x.lst.length) throw 0; ISH = x; ISH_SRC = "live"; ISH_T = new Date(); return x; }).catch(() => null);
+  return ISH_P;
+}
+let ISH_T = null;
 function privedSection(k) {
-  const L = D.locs[k], P = L.prived;
+  if (!ISH) ISH = parseIsh(D.prived_cfg.ish_csv);
+  const P = computePrived(k, ISH);
   if (!P) return "";
+  return `<div id="prived-${k}">${privedHtml(k, P)}</div>`;
+}
+function privedHtml(k, P) {
+  const L = D.locs[k];
   const R = P.rows, T = P.trend, eq = `y = ${nf(T.a, 4)}·x² ${T.b < 0 ? "–" : "+"} ${nf(Math.abs(T.b), 4)}·x + ${nf(T.c, 2)}`;
   const notIn = Object.keys(T.pts).filter(r => !T.rooms.includes(r));
-  let h = `<h2>Приведённые цены экспозиции</h2><div class="asof">На 30.11.2026 · цены приведены к отделке white box (под чистовую) и к средней площади экспозиции ${esc(P.base)} – ${nf(P.base_area)} кв. м, с учётом доп. скидок</div>`;
+  const src = ISH_SRC === "live" ? `доп. скидки и корр-ки – из «Исх» на ${ISH_T.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "доп. скидки и корр-ки – из «Исх» на момент сборки сайта (таблица сейчас недоступна)";
+  let h = `<h2>Приведённые цены экспозиции</h2><div class="asof">На 30.11.2026 · цены приведены к отделке white box (под чистовую) и к средней площади экспозиции ${esc(P.base)} – ${nf(P.base_area)} кв. м, с учётом доп. скидок · ${src}</div>`;
+  if (P.skipped && P.skipped.length) h += `<div class="warn">Строки перечня «Исх» без сопоставления с Объективом (не показаны): ${P.skipped.map(esc).join(", ")}.</div>`;
   h += card("Приведённая средняя цена м², тыс. ₽", hbar(R.map(r => ({ label: r.name, value: r.adj, our: r.our, note: r.our ? "" : sg0(100 * r.vs), tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м² (${sg0(100 * r.vs)} к ${P.base}), ${r.n} лот.` })), { d: 1, w: 1000, lw: 330 }),
     "Подпись – отклонение от нашего проекта. " + [
       R.filter(r => r.disc).length ? "Доп. скидки: " + R.filter(r => r.disc).map(r => `${esc(r.name)} – ${pf(r.disc, r.disc * 100 % 1 ? 1 : 0)}`).join(", ") + "." : "",
@@ -487,6 +603,10 @@ function render() {
   const app = document.getElementById("app");
   app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : key === "meth" ? pageMeth() : pageLoc(key);
   initMaps();
+  if (D.locs[key] && D.locs[key].prived_raw) ishLive().then(x => {
+    const el = document.getElementById("prived-" + key);
+    if (x && el) { const P = computePrived(key, x); if (P) el.innerHTML = privedHtml(key, P); }
+  });
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", render);
@@ -505,4 +625,5 @@ document.getElementById("theme").onclick = () => {
 };
 try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { }
 render();
+window.__prived = { computePrived, parseIsh }; // для проверки расчёта
 })();
