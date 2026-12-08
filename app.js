@@ -478,6 +478,18 @@ function privedHtml(k, P) {
     "Подпись – отклонение от нашего проекта. " + [
       R.filter(r => r.disc).length ? "Доп. скидки: " + R.filter(r => r.disc).map(r => `${esc(r.name)} – ${pf(r.disc, r.disc * 100 % 1 ? 1 : 0)}`).join(", ") + "." : "",
       R.filter(r => r.fin).length ? "Корр-ка на отделку (до white box): " + R.filter(r => r.fin).map(r => `${esc(r.name)} – ${nf(r.fin)} тыс. ₽/м²${r.fin_share < 0.999 ? ` (${esc(r.fin_key.match(/\((.*)\)/)[1])}: ${n0(100 * r.fin_share)}% площади)` : ""}`).join(", ") + "." : ""].join(" "));
+  // расчёт (тренд, методика, таблица) – скрыт под «глазиком»
+  h += `<details class="calc"><summary title="Показать / скрыть расчёт"><svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="show">Показать расчёт</span><span class="hide">Скрыть расчёт</span></summary>`;
+  h += `<div class="grid2">` + card("Тренд: цена м² от площади (экспозиция локации)", trendChart(T, P.base_area),
+    `Точки – средняя площадь и средневзвешенная цена м² по комнатности (экспозиция локации на 30.11.2026). Тренд – полином 2-й степени по: ${T.rooms.join(", ")}; ${eq}, R² = ${nf(T.r2, 3)}.` +
+    (notIn.length ? ` Не учтены (пустые точки): ${notIn.join(", ")} – с ними линия тренда заметно хуже описывает фактические значения.` : "") + " Комнатности менее чем с 20 лотами не показываются.") +
+    card("Как считается", `<ul class="concl" style="font-size:14px">
+<li>Средняя цена м² проекта (очереди) – средневзвешенная по экспозиции Объектива, за вычетом доп. скидки и с поправкой на отделку (лист «Исх»).</li>
+<li>Поправка на площадь: цена × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь проекта) – так цена пересчитывается к средней площади нашего проекта.</li>
+<li>Отклонение – приведённая цена проекта к приведённой цене ${esc(P.base)}${P.base.endsWith(".") ? "" : "."}</li></ul>`) + `</div>`;
+  h += card("Расчёт приведённых цен", table(["Проект / очередь", "Лотов", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Доп. скидка", "Корр-ка на отделку, тыс. ₽/м²", "Цена с учётом скидки и отделки", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту"],
+    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), r.n, nf(r.area), nf(r.price), r.disc ? pf(r.disc, r.disc * 100 % 1 ? 1 : 0) : "—", r.fin ? nf(r.fin) : "—", nf(r.price_net), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg0(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }] }))));
+  h += `</details>`;
   return h;
 }
 function pageLoc(k) {
@@ -620,7 +632,10 @@ function render(keepScroll) {
   initMaps();
   if (D.locs[key] && D.locs[key].prived_raw) ishLive().then(x => {
     const el = document.getElementById("prived-" + key);
-    if (x && el) { const P = computePrived(key, x); if (P) el.innerHTML = privedHtml(key, P); }
+    if (x && el) {
+      const P = computePrived(key, x), open = !!el.querySelector("details.calc[open]");
+      if (P) { el.innerHTML = privedHtml(key, P); if (open) el.querySelector("details.calc").open = true; }
+    }
   });
   if (!keepScroll) window.scrollTo(0, 0);
 }

@@ -81,6 +81,13 @@ td.heat{position:relative}
 .seg button{border:0;background:none;color:var(--ink2);font:600 13px Inter;padding:8px 14px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on{background:var(--blue);color:#fff}
+details.calc{margin:4px 0 12px}
+details.calc>summary{list-style:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink2);font:600 13px Inter;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);user-select:none}
+details.calc>summary::-webkit-details-marker{display:none}
+details.calc>summary:hover{color:var(--ink);border-color:var(--ink3)}
+details.calc>summary .hide,details.calc[open]>summary .show{display:none}
+details.calc[open]>summary .hide{display:inline}
+details.calc[open]>summary{color:var(--blue)}
 .toggle{float:right;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 @media (max-width:820px){.card{overflow-x:auto}.chart{min-width:640px}.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}h2{font-size:18px}.kpi .v{font-size:21px}}
 </style>
