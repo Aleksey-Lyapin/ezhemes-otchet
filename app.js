@@ -397,13 +397,20 @@ function resolveItem(item, projects) {  // строка перечня → [пр
   const p = projects.find(x => pnorm(x) === pnorm(base)) || projects.find(x => pnorm(noBaza(x).replace(/\s*\(.*\)/, "")) === pnorm(base));
   return p ? [p, corp] : null;
 }
-function polyfit2(X, Y) {
-  const S = [0, 1, 2].map(i => [0, 1, 2].map(j => X.reduce((a, x) => a + x ** (i + j), 0))), T = [0, 1, 2].map(i => X.reduce((a, x, n) => a + Y[n] * x ** i, 0));
+function polyfit2(X, Y, W) {  // МНК (взвешенный, если заданы веса W)
+  W = W || X.map(() => 1);
+  const S = [0, 1, 2].map(i => [0, 1, 2].map(j => X.reduce((a, x, n) => a + W[n] * x ** (i + j), 0))), T = [0, 1, 2].map(i => X.reduce((a, x, n) => a + W[n] * Y[n] * x ** i, 0));
   const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
   const d = det(S), co = [0, 1, 2].map(k => det(S.map((row, i) => row.map((v, j) => j === k ? T[i] : v))) / d);
   return { a: co[2], b: co[1], c: co[0] };
 }
-function ptrend(pts, lo, hi) {
+function ptrend(pts, lo, hi, cfg) {
+  if (cfg && cfg.rooms.every(r => pts[r])) {  // ручная настройка тренда локации (tools/prived.py TREND_CFG)
+    const st = cfg.rooms, X = st.map(r => pts[r].area), Y = st.map(r => pts[r].price), W = cfg.weights === "lots" ? st.map(r => pts[r].n) : null;
+    const { a, b, c } = polyfit2(X, Y, W), f = X.map(x => a * x * x + b * x + c), ym = Y.reduce((p, y) => p + y, 0) / Y.length;
+    const r2 = 1 - Y.reduce((p, y, i) => p + (y - f[i]) ** 2, 0) / Y.reduce((p, y) => p + (y - ym) ** 2, 0);
+    return { rooms: st, a, b, c, r2, weights: cfg.weights, pts };
+  }
   const cands = [];
   [ROOMS, ROOMS.slice(0, 4), ROOMS.slice(0, 3), ROOMS.slice(1), ROOMS.slice(1, 4)].forEach(st => {
     if (!st.every(r => pts[r])) return;
@@ -448,11 +455,11 @@ function computePrived(k, ish) {
   });
   const base = rows.find(r => r.our); if (!base) return null;
   rows.forEach(r => r.price_net = r.price * (1 - r.disc) + r.fin);
-  const areas = rows.map(r => r.area), T = ptrend(R0.pts, Math.min(...areas), Math.max(...areas)), f = x => T.a * x * x + T.b * x + T.c;
+  const areas = rows.map(r => r.area), T = ptrend(R0.pts, Math.min(...areas), Math.max(...areas), (cfg.trend_cfg || {})[k]), f = x => T.a * x * x + T.b * x + T.c;
   rows.forEach(r => { r.tr = f(r.area); r.corr = f(base.area) / r.tr - 1; r.adj = r.price_net * (1 + r.corr); });
   rows.forEach(r => r.vs = r.adj / base.adj - 1);
   rows.sort((p, q) => q.adj - p.adj);
-  return { base: cfg.base[k], base_area: Math.round(base.area * 10) / 10, rows, trend: { rooms: T.rooms, a: T.a, b: T.b, c: T.c, r2: T.r2, pts: R0.pts }, skipped };
+  return { base: cfg.base[k], base_area: Math.round(base.area * 10) / 10, rows, trend: { rooms: T.rooms, a: T.a, b: T.b, c: T.c, r2: T.r2, pts: R0.pts, weights: T.weights }, skipped };
 }
 let ISH = null, ISH_SRC = "сборки сайта", ISH_P = null;
 function ishLive() {
@@ -481,8 +488,8 @@ function privedHtml(k, P) {
   // расчёт (тренд, методика, таблица) – скрыт под «глазиком»
   h += `<details class="calc"><summary title="Показать / скрыть расчёт"><svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="show">Показать расчёт</span><span class="hide">Скрыть расчёт</span></summary>`;
   h += `<div class="grid2">` + card("Тренд: цена м² от площади (экспозиция локации)", trendChart(T, P.base_area),
-    `Точки – средняя площадь и средневзвешенная цена м² по комнатности (экспозиция локации на 30.11.2026). Тренд – полином 2-й степени по: ${T.rooms.join(", ")}; ${eq}, R² = ${nf(T.r2, 3)}.` +
-    (notIn.length ? ` Не учтены (пустые точки): ${notIn.join(", ")} – с ними линия тренда заметно хуже описывает фактические значения.` : "") + " Комнатности менее чем с 20 лотами не показываются.") +
+    `Точки – средняя площадь и средневзвешенная цена м² по комнатности (экспозиция локации на 30.11.2026). Тренд – полином 2-й степени по: ${T.rooms.join(", ")}${T.weights === "lots" ? " (взвешен по числу лотов: комнатность, которой в локации меньше, влияет слабее)" : ""}; ${eq}, R² = ${nf(T.r2, 3)}.` +
+    (notIn.length ? ` Не учтены (пустые точки): ${notIn.join(", ")}${T.weights ? "." : " – с ними линия тренда заметно хуже описывает фактические значения."}` : "") + " Комнатности менее чем с 20 лотами не показываются.") +
     card("Как считается", `<ul class="concl" style="font-size:14px">
 <li>Средняя цена м² проекта (очереди) – средневзвешенная по экспозиции Объектива, за вычетом доп. скидки и с поправкой на отделку (лист «Исх»).</li>
 <li>Поправка на площадь: цена × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь проекта) – так цена пересчитывается к средней площади нашего проекта.</li>
