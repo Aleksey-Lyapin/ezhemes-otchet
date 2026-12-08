@@ -1,5 +1,8 @@
 (function () {
 const D = window.DATA, M = D.months, CUR = 11, PREV = 10;
+// ДНК: сделки без/со Свободой Мысли (СМ); по умолчанию – без СМ
+const DNK_V = { nosm: D.locs.dnk.deals, sm: D.locs.dnk.deals_sm || D.locs.dnk.deals };
+let DNK_SM = false;
 const OCT = {
   alisa: { comp: [11, 12], adj: [18, 30], cond: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40] },
   md: { comp: [42, 43], adj: [49, 59], cond: [62, 63, 64, 65, 66, 67, 68, 69, 70, 71] },
@@ -305,6 +308,17 @@ function initMaps() {
   });
 }
 document.addEventListener("click", e => {
+  const sm = e.target.closest("[data-sm]");
+  if (sm) {  // переключатель сделок СМ на вкладке ДНК: пересчитанный вариант, позиция прокрутки сохраняется
+    const want = sm.dataset.sm === "1";
+    if (want !== DNK_SM) {
+      DNK_SM = want; D.locs.dnk.deals = DNK_SM ? DNK_V.sm : DNK_V.nosm;
+      const head = document.getElementById("deals-head"), top = head ? head.getBoundingClientRect().top : 0;
+      render(true);
+      const h2 = document.getElementById("deals-head"); if (h2) window.scrollBy(0, h2.getBoundingClientRect().top - top);
+    }
+    return;
+  }
   const b = e.target.closest("[data-map-go]"); if (!b) return;
   const [k, p] = b.dataset.mapGo.split("|"), M_ = MAPS[k]; if (!M_) return;
   if (p && M_.marks[p]) { M_.map.setCenter(M_.marks[p].geometry.getCoordinates(), 16, { duration: 300 }).then(() => M_.marks[p].balloon.open()); }
@@ -509,7 +523,11 @@ function pageLoc(k) {
 
   // сделки
   const DS = DL.series;
-  h += `<h2>Сделки за ноябрь 2026</h2><div class="asof">ДДУ + ДКП, по дате договора</div>`;
+  h += k === "dnk"
+    ? `<div class="dhead" id="deals-head"><h2>Сделки за ноябрь 2026</h2><div class="seg" role="group" aria-label="Сделки Свободы Мысли">` +
+      `<button data-sm="1" class="${DNK_SM ? "on" : ""}">Сделки со СМ</button><button data-sm="0" class="${DNK_SM ? "" : "on"}">Сделки без СМ</button></div></div>` +
+      `<div class="asof">ДДУ + ДКП, по дате договора · ${DNK_SM ? "наш проект – с продажами «Свободы Мысли» (2 очередь)" : "наш проект – без продаж «Свободы Мысли» (СМ): во 2 очереди только статус «Продано»"}</div>`
+    : `<h2>Сделки за ноябрь 2026</h2><div class="asof">ДДУ + ДКП, по дате договора</div>`;
   h += `<div class="kpis">${kpi(our, "Сделки ноя 26", k === "pulman" ? "—" : K.our_n + " шт.", k === "pulman" ? "данных о сделках пока нет" : "МкМ " + sg(K.our_dn) + ` (окт. – ${K.our_n_prev})`, true)}${kpi("КО", "Сделки ноя 26", K.ko_n + " шт.")}${kpi(our, "Ср. цена м² сделок ноя 26", K.our_price != null ? nf(K.our_price) + " тыс. ₽" : "—", K.our_dprice != null ? "МкМ " + sg(K.our_dprice) : "", true)}${kpi("КО", "Ср. цена м² сделок ноя 26", nf(K.ko_price) + " тыс. ₽", "МкМ " + sg(K.ko_dprice))}</div>`;
   h += card("Сделки в локации по месяцам, шт.", legend([["var(--blue)", "Сделки локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
     vbar({ labels: M, values: DS.map(s => s.n), color: i => i === CUR ? "var(--blue2)" : "var(--blue)", under: i => DS[i].our ? nf(100 * DS[i].our / DS[i].n) + "%" : "", mid: i => DS[i].dn != null ? sg(DS[i].dn) : "", midInk: i => i === CUR, tip: i => `${M[i]}: ${DS[i].n} сделок${DS[i].dn != null ? " (" + sg(DS[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${DS[i].our}` }),
@@ -579,6 +597,7 @@ function pageMeth() {
 <li><b>Цена экспозиции</b> – средневзвешенная: сумма стоимостей лотов («Цена предложения») / сумма площадей («Площадь (Сводная)»), по прайсам, без учёта скидок; площадь – среднее «Площадь (Сводная)».</li>
 <li><b>Сделки</b> – «Сделки (ДДУ+ДКП)», период 01.12.2025 – 30.11.2026, месяц – по дате договора. Цена сделок за м² – сумма расчётных бюджетов / сумма площадей. Ипотека – обременение «Ипотека» / «Ипотека в силу закона».</li>
 <li><b>Наши проекты</b> (Алиса, Милый дом (BAZA), ДНК) – сделки из таблицы «Сделки для Объектива» (листы «Алиса», «ДМД1», «ДНК» – 1 очередь, «ДНК2» – 2 очередь) вместо Объектива: продажи со статусом «Продано», месяц – по дате договора ДДУ, цена – «Цена квартиры», ипотека – «Тип оплаты».</li>
+<li><b>ДНК и «Свобода Мысли» (СМ)</b> – на вкладке ДНК переключатель «Сделки со СМ / без СМ» (по умолчанию – без СМ). Без СМ: во 2 очереди учитываются только сделки со статусом «Продано», «Продано (Свобода Мысли)» исключаются; в 1 очереди сделок СМ нет. Выбранный вариант действует и на «Основные выводы».</li>
 <li><b>Проекты Гринвича</b> – Милый дом (Гринвич), Московский квартал (Гринвич), Южные кварталы (Гринвич), Да на Амундсена (Гринвич) – из той же таблицы, отдельными проектами в локации Милого дома. Основные проекты (Московский квартал (Земельный ресурс), Южные кварталы (Брусника), Да на Амундсена) – по Объективу без изменений. Ипотека по сделкам Гринвича – по совпавшей сделке Объектива (корпус, этаж, площадь), т.к. в таблице тип оплаты не заполнен.</li>
 <li><b>Пульман</b> – прайс «РЖД: прайс, планы, ДЦО» → «Прайс»: лоты со статусом «Свободно», цена – «Цена с макс. скидкой», площадь – с коэф. 0,3/0,5. Истории цен и сделок по Пульману нет, поэтому изменения месяц к месяцу в локации Пульман считаются по конкурентам.</li>
 <li><b>Приведённые цены экспозиции</b> (Алиса, Милый дом, ДНК) – средневзвешенная цена м² проекта/очереди за вычетом доп. скидки, с корр-кой на отделку до white box (лист «Исх»), приведённая к средней площади нашего проекта по тренду «цена м² от площади» (полином 2-й степени по средним по комнатности в экспозиции локации; 3- и 4-комн берутся, только если тренд не разворачивается вверх в пределах точек и R² ≥ 0,9; комнатности менее чем с 20 лотами не учитываются).</li>
@@ -588,7 +607,7 @@ function pageMeth() {
 }
 
 // ---------- роутинг ----------
-function render() {
+function render(keepScroll) {
   const k = (location.hash || "#sum").slice(1);
   const key = TABS.some(t => t[0] === k) ? k : "sum";
   document.getElementById("nav").innerHTML = TABS.map(([id, t]) => `<a href="#${id}" class="${id === key ? "on" : ""}">${t}</a>`).join("");
@@ -599,9 +618,9 @@ function render() {
     const el = document.getElementById("prived-" + key);
     if (x && el) { const P = computePrived(key, x); if (P) el.innerHTML = privedHtml(key, P); }
   });
-  window.scrollTo(0, 0);
+  if (!keepScroll) window.scrollTo(0, 0);
 }
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => render());
 const tip = document.getElementById("tip");
 document.addEventListener("mousemove", e => {
   const t = e.target.closest && e.target.closest("[data-tip]");
