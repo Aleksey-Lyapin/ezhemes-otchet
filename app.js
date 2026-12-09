@@ -189,6 +189,43 @@ const kpi = (l, s, v, d, our) => `<div class="kpi"><div class="l">${l}</div><div
 const slides = (pages, cap) => pages.length ? `<div class="slides">${cap ? `<div class="warn">${cap}</div>` : ""}${pages.map(p => `<img loading="lazy" src="oct/p${String(p).padStart(3, "0")}.jpg" alt="Слайд ${p} отчёта за октябрь 2026">`).join("")}</div>` : "";
 const OCTCAP = "Слайды перенесены из отчёта за октябрь 2026 без изменений: в выгрузках Объектива этих данных нет. Условия продаж на них — на ноябрь 2026 (собраны в конце октября).";
 
+// ---------- условия продаж (Power BI BAZA, стр. «Акции»; cond.js – tools/conditions.py) ----------
+const CTYPES = [["Скидка", "Скидки"], ["Ипотека", "Ипотека"], ["Рассрочка", "Рассрочки"], ["Бонус", "Бонусы"]];
+const MSH = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const cdate = s => { if (!s) return ""; const [y, m, d] = s.split("-"); return `${+d} ${MSH[+m - 1]} ${y.slice(2)}`; };
+const ctext = s => esc(s).replace(/\n/g, "<br>");
+function condSection(k) {
+  const C = window.COND, L = C && C.locs[k];
+  if (!L) return OCT[k].cond.length ? `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP) : "";
+  const our = D.locs[k].our, F = C.f;
+  let h = `<h2>Условия продаж</h2><div class="asof">Действующие акции за ${C.month_name.toLowerCase()} по Power BI BAZA (выгрузка ${C.updated}); сравнение с ${F.prev_ins}</div>`;
+  h += `<div class="legend cleg"><span><i class="c-new"></i>новое условие</span><span><i class="c-chg"></i>изменилось (изменённое <mark class="ins">выделено</mark>)</span><span><i class="c-end"></i>было в ${F.prev_prep}, сейчас нет</span>${L.pending.length ? `<span><i class="c-prev"></i>${F.prev}: за ${F.cur} ещё не внесено</span>` : ""}</div>`;
+  const notes = [];
+  if (L.pending.length) notes.push(`По проектам ${L.pending.map(p => "«" + esc(p) + "»").join(", ")} условия за ${F.cur} в Power BI ещё не внесены – показаны условия за ${F.prev} (серым), сравнение по ним не делается.`);
+  if (L.missing.length) notes.push(`Нет в Power BI: ${L.missing.map(p => "«" + esc(p) + "»").join(", ")}.`);
+  if (notes.length) h += `<div class="warn">${notes.join(" ")}</div>`;
+  CTYPES.forEach(([t, title]) => {
+    const rows = L.items.filter(x => x.t === t).concat(L.ended.filter(x => x.t === t).map(x => ({ ...x, st: "end" })));
+    if (!rows.length) return;
+    const pj = [...new Set(rows.map(x => x.p))].sort((a, b) => a.localeCompare(b, "ru"));
+    const ord = { same: 0, chg: 0, changed: 0, new: 0, prev: 0, end: 1 };
+    const cnt = s => rows.filter(x => x.st === s).length;
+    let body = "";
+    pj.forEach(p => {
+      rows.filter(x => x.p === p).sort((a, b) => ord[a.st] - ord[b.st] || (a.s || "").localeCompare(b.s || "")).forEach((x, i) => {
+        const d = x.st === "changed" && x.diff ? x.diff.map(([s, f]) => f && s.trim() ? `<mark class="ins">${ctext(s)}</mark>` : ctext(s)).join("") +
+          `<details class="was"><summary>было в ${F.prev_prep}</summary>${ctext(x.old)}</details>` : ctext(x.d);
+        const cls = { new: "c-new", changed: "c-chg", end: "c-end", prev: "c-prev" }[x.st] || "";
+        body += `<tr class="${cls}${i === 0 ? " c-first" : ""}"><td class="cp${p === our ? " our" : ""}">${i === 0 ? esc(p) : ""}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${d}</td></tr>`;
+      });
+    });
+    const sum = [cnt("new") && `новых – ${cnt("new")}`, cnt("changed") && `изменилось – ${cnt("changed")}`, cnt("end") && `больше нет – ${cnt("end")}`].filter(Boolean).join(", ");
+    h += card(`Действующие акции: ${title.toLowerCase()} <span class="note" style="font-weight:400">· ${rows.length - cnt("end")}${sum ? "; " + sum : ""}</span>`,
+      `<div class="tw"><table class="cond"><thead><tr><th>Проект</th><th>Дата начала</th><th>Дата окончания</th><th>Описание</th></tr></thead><tbody>${body}</tbody></table></div>`);
+  });
+  return h;
+}
+
 // ---------- тексты выводов ----------
 function list(arr, f) { return arr.map(f).join(", "); }
 function plural(n, a, b, c) { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; }
@@ -684,7 +721,7 @@ function pageLoc(k) {
     `Сделки – по каждой комнатности и в целом: <span class="sw" style="background:var(--hlA)"></span>больше всего (при равенстве выделены все), <span class="sw" style="background:var(--hlA2)"></span>заметно выше среднего – в 1,5 раза и больше средней по проектам с продажами этой комнатности (от 3 сделок). ` +
     `Бюджет: <span class="sw" style="background:var(--hlUp)"></span>самый дешёвый, <span class="sw" style="background:var(--hlDn)"></span>самый дорогой проект. ` +
     `Ипотека: <span class="sw" style="background:var(--hlA)"></span>высокая, <span class="sw" style="background:var(--hlB)"></span>низкая доля – отличается от локации (${K.mort}%) на ${MD} п.п. и больше, при 3 и более сделках.`);
-  if (OCT[k].cond.length) h += `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP);
+  h += condSection(k);
   return h;
 }
 function pageSum() {

@@ -59,6 +59,19 @@ td.heat{position:relative}
 td.hl-up{--hl:var(--hlUp)}td.hl-dn{--hl:var(--hlDn)}td.hl-a,td.top{--hl:var(--hlA)}td.hl-b{--hl:var(--hlB)}td.top2{--hl:var(--hlA2)}td.top{font-weight:700}
 tr td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl))}tr.tot td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl)),var(--chip)}
 td[title]{cursor:help}
+table.cond{font-size:13px}table.cond th{text-align:left}table.cond td{vertical-align:top;text-align:left}
+table.cond td.cd{white-space:normal;min-width:340px;line-height:1.45}table.cond td.cp{font-weight:600;white-space:normal;min-width:130px}table.cond td.cp.our{color:var(--red)}
+table.cond td{border-bottom:0}table.cond tr.c-first td{border-top:1px solid var(--line)}
+table.cond tr.c-new td:not(.cp){background:var(--hlUp)}table.cond tr.c-chg td:not(.cp){background:var(--hlB)}
+table.cond tr.c-end td:not(.cp){color:var(--ink3);background:var(--hlDn)}table.cond tr.c-end td.cd{text-decoration:line-through;text-decoration-color:rgba(200,32,47,.55)}
+table.cond tr.c-prev td:not(.cp){color:var(--ink3);font-style:italic}
+mark.ins{background:rgba(222,140,20,.45);color:inherit;border-radius:3px;padding:0 2px;font-weight:600}
+details.was{margin-top:4px;color:var(--ink3);font-size:12px}details.was summary{cursor:pointer;color:var(--ink2)}
+
+@media (max-width:700px){table.cond thead{display:none}table.cond,table.cond tbody{display:block}table.cond tr{display:grid;grid-template-columns:auto 1fr;column-gap:6px}
+table.cond td{padding:3px 8px}table.cond td.cp{grid-column:1/-1;padding-top:8px}table.cond td.cp:empty{display:none}
+table.cond td:nth-child(2)::before{content:"с "}table.cond td:nth-child(3)::before{content:"по "}table.cond td.cd{grid-column:1/-1;min-width:0;padding-bottom:8px}}
+.cleg i.c-new{background:var(--hlUp)}.cleg i.c-chg{background:var(--hlB)}.cleg i.c-end{background:var(--hlDn)}.cleg i.c-prev{background:var(--chip)}
 table.prof th{text-align:right;color:var(--ink);min-width:78px;line-height:1.25}
 table.prof th.our{color:var(--red)}
 table.prof th:first-child,table.prof td:first-child{position:sticky;left:0;z-index:1;background:var(--card);min-width:118px}
@@ -118,6 +131,7 @@ details.calc[open]>summary{color:var(--blue)}
 <main class="wrap" id="app"></main>
 <div id="tip"></div>
 <script src="data.js"></script>
+<script src="cond.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
