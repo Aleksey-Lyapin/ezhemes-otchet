@@ -606,9 +606,16 @@ function pageLoc(k) {
   h += `<div class="grid2">` + card("Сделки, средняя цена м², тыс. ₽: наш проект и конкуренты", legend([["var(--red)", our], ["var(--blue)", "КО"]]) +
     line(M, [{ name: "КО", color: "var(--blue)", values: DS.map(s => s.ko_price) }].concat(k === "pulman" ? [] : [{ name: our, color: "var(--red)", values: DS.map(s => s.our_price) }]), { d: 0, w: 600, h: 260 })) +
     card("Сделки, средняя цена м² по локации, тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: DS.map(s => s.price) }], { all: true, w: 600, h: 260, d: 0, unit: "тыс. руб./кв. м" })) + `</div>`;
+  // отклонения последнего месяца к предыдущему: проект – от 30% и от 3 сделок, итог – от 15%
+  const pmCell = (x, xp, isTot) => {
+    const txt = `${x} <span class="note">(${sg(pc(x, xp), 0)})</span>`, d = x - xp, r = xp ? 100 * d / xp : null;
+    const hit = isTot ? r != null && Math.abs(r) >= 15 : Math.abs(d) >= 3 && (r == null || Math.abs(r) >= 30);
+    return hit ? { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${xp} → ${M[CUR]}: ${x} (${sgi(d)} сделок${r != null ? ", " + sg(r, 0) : ""})` } : txt;
+  };
   h += card("Сделки по проектам, шт.", table(["Проект", ...M.map((m, i) => i === CUR ? m + "*" : m)],
-    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [esc(p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? `${x} <span class="note">(${sg(pc(x, v[PREV]), 0)})</span>` : "") : (x || ""))] }))
-      .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? `${s.n} <span class="note">(${sg(pc(s.n, DS[PREV].n), 0)})</span>` : s.n)] }])), "* ноябрь – предварительно; в скобках – изменение к октябрю.");
+    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [esc(p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? pmCell(x || 0, v[PREV] || 0, false) : "") : (x || ""))] }))
+      .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? pmCell(s.n, DS[PREV].n, true) : s.n)] }])),
+    `* ноябрь – предварительно; в скобках – изменение к октябрю. Выделены заметные отклонения: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение – по проекту от 30% и не меньше 3 сделок, по локации от 15%.`);
   const NV = DL.nov;
   h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 600, lw: 230 })) +
     card("Сделки по комнатности за ноябрь 2026, шт.", pie(ROOMS.map((r, j) => ({ label: r, value: DL.nrooms[r].n, color: ROOMC[j], ink: ROOMINK[j] })).filter(it => it.value), { w: 600, h: 260, center: "сделок", title: "Сделки по комнатности" })) + `</div>`;
