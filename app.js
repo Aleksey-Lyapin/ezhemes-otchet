@@ -126,9 +126,47 @@ function line(labels, series, o = {}) {
       if (lab.has(i)) s += `<text class="v" x="${X(i)}" y="${Y(v) - 10}" text-anchor="middle">${nf(v, o.d ?? 1)}</text>`;
     });
   });
-  labels.forEach((l, i) => s += `<rect data-tip="${esc(l + ": " + series.map(se => se.name + " " + nf(se.values[i], o.d ?? 1)).join(" · "))}" x="${X(i) - (W - pl - pr) / (n - 1) / 2}" y="0" width="${(W - pl - pr) / (n - 1)}" height="${H - pb}" fill="transparent"/>`);
+  if (o.unit && series.length === 1) {  // одна линия: изменение за последний месяц – в правом верхнем углу
+    const v = series[0].values, i = v.length - 1, ch = pc(v[i], v[i - 1]);
+    if (ch != null) s += `<text x="${W - 4}" y="14" text-anchor="end" style="font-weight:600;fill:${ch > 0 ? "var(--up)" : ch < 0 ? "var(--down)" : "var(--ink2)"}">${esc(mlab(labels[i]))} к ${esc(mlab(labels[i - 1]))}: ${sg(ch)}</text>`;
+  }
+  labels.forEach((l, i) => {
+    let t;
+    if (o.unit && series.length === 1) {
+      const v = series[0].values, ch = i ? pc(v[i], v[i - 1]) : null;
+      t = `${mlab(l)}: ${nf(v[i], o.td ?? 1)} ${o.unit}` + (ch != null ? `\n${sg(ch)} к ${mlab(labels[i - 1])}` : "");
+    } else t = l + ": " + series.map(se => se.name + " " + nf(se.values[i], o.d ?? 1)).join(" · ");
+    s += `<rect data-tip="${esc(t)}" x="${X(i) - (W - pl - pr) / (n - 1) / 2}" y="0" width="${(W - pl - pr) / (n - 1)}" height="${H - pb}" fill="transparent"/>`;
+  });
   return s + "</svg>";
 }
+const mlab = l => String(l).replace(/^([а-яё]+)\s/i, (m, a) => a.toLowerCase() === "май" ? a + " " : a + ". ");
+// круговая (кольцевая) диаграмма: доли по комнатности; цвета – от светлого (студии) к тёмному (4-комн+)
+function pie(items, o = {}) {
+  const W = o.w || 600, H = o.h || 260, cx = 130, cy = H / 2, R = 108, r0 = 62, tot = items.reduce((a, it) => a + it.value, 0) || 1;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`, a = -Math.PI / 2;
+  const pt = (ang, rr) => [cx + rr * Math.cos(ang), cy + rr * Math.sin(ang)].map(v => v.toFixed(2)).join(" ");
+  items.forEach(it => {
+    const da = it.value / tot * 2 * Math.PI, b = a + da, big = da > Math.PI ? 1 : 0, tip = `${it.label}: ${it.value} шт. (${n0(100 * it.value / tot)}%)`;
+    const d = da >= 2 * Math.PI - 1e-6
+      ? `M${pt(a, R)}A${R} ${R} 0 1 1 ${pt(a + Math.PI, R)}A${R} ${R} 0 1 1 ${pt(a, R)}M${pt(a, r0)}A${r0} ${r0} 0 1 0 ${pt(a + Math.PI, r0)}A${r0} ${r0} 0 1 0 ${pt(a, r0)}Z`
+      : `M${pt(a, R)}A${R} ${R} 0 ${big} 1 ${pt(b, R)}L${pt(b, r0)}A${r0} ${r0} 0 ${big} 0 ${pt(a, r0)}Z`;
+    s += `<path data-tip="${esc(tip)}" d="${d}" fill="${it.color}" stroke="var(--card)" stroke-width="2" fill-rule="evenodd"/>`;
+    const m = (a + b) / 2, share = it.value / tot;
+    if (share >= 0.07) s += `<text x="${cx + (R + r0) / 2 * Math.cos(m)}" y="${cy + (R + r0) / 2 * Math.sin(m) + 4}" text-anchor="middle" pointer-events="none" style="font-weight:600;font-size:11.5px;fill:${it.ink}">${n0(100 * share)}%</text>`;
+    a = b;
+  });
+  s += `<text class="v" x="${cx}" y="${cy + 2}" text-anchor="middle" style="font-size:22px">${tot}</text><text x="${cx}" y="${cy + 20}" text-anchor="middle">${esc(o.center || "")}</text>`;
+  const lx = 280, ly = cy - (items.length - 1) * 17;
+  items.forEach((it, k) => {
+    const y = ly + k * 34;
+    s += `<g data-tip="${esc(`${it.label}: ${it.value} шт. (${n0(100 * it.value / tot)}%)`)}"><rect x="${lx}" y="${y - 9}" width="14" height="14" rx="3" fill="${it.color}"/>`;
+    s += `<text x="${lx + 24}" y="${y + 3}" style="fill:var(--ink)">${esc(it.label)}</text><text class="v" x="${W - 8}" y="${y + 3}" text-anchor="end">${it.value} шт. <tspan style="fill:var(--ink3);font-weight:400">(${n0(100 * it.value / tot)}%)</tspan></text>`;
+    s += `<rect x="${lx}" y="${y - 16}" width="${W - lx}" height="32" fill="transparent"/></g>`;
+  });
+  return s + "</svg>";
+}
+const ROOMC = ["var(--r0)", "var(--r1)", "var(--r2)", "var(--r3)", "var(--r4)"], ROOMINK = ["#14213d", "#14213d", "#fff", "#fff", "#fff"];
 function wrapLabel(s, n, maxLines = 3) {
   // длинные слова с дефисом можно переносить после дефиса («(Синара-» / «Девелопмент)»)
   const w = String(s).split(" ").flatMap(t => t.length > n && t.includes("-") ? t.split(/(?<=-)/).map((p, i) => i ? "\u0001" + p : p) : [t]), out = [];
@@ -142,7 +180,7 @@ function wrapLabel(s, n, maxLines = 3) {
 }
 function table(head, rows, o = {}) {
   let s = `<div class="tw"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
-  rows.forEach(r => s += `<tr class="${r.cls || ""}">${r.cells.map(c => typeof c === "object" && c ? `<td class="${c.c || ""}">${c.v}</td>` : `<td>${c ?? ""}</td>`).join("")}</tr>`);
+  rows.forEach(r => s += `<tr class="${r.cls || ""}">${r.cells.map(c => typeof c === "object" && c ? `<td class="${c.c || ""}"${c.t ? ` title="${esc(c.t)}"` : ""}>${c.v}</td>` : `<td>${c ?? ""}</td>`).join("")}</tr>`);
   return s + "</tbody></table></div>";
 }
 const card = (t, body, note) => `<div class="card">${t ? `<h3>${t}</h3>` : ""}${body}${note ? `<div class="note">${note}</div>` : ""}</div>`;
@@ -528,7 +566,7 @@ function pageLoc(k) {
   h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
     ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ"],
     E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
-  h += `<div class="grid2">` + card("Экспозиция, средняя цена м², тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: S.map(s => s.price) }], { all: true, w: 600, h: 260 })) +
+  h += `<div class="grid2">` + card("Экспозиция, средняя цена м², тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: S.map(s => s.price) }], { all: true, w: 600, h: 260, unit: "тыс. руб./кв. м" })) +
     card("Экспозиция, средняя площадь, м²", vbar({ labels: M.map(m => m.split(" ")[0]), values: S.map(s => s.area), d: 1, h: 260, w: 600, mid: i => S[i].darea != null ? sg(S[i].darea) : "", tip: i => `${M[i]}: ${nf(S[i].area)} м²${S[i].darea != null ? " (" + sg(S[i].darea) + " к пред. месяцу)" : ""}` }), "В середине столбца – изменение к предыдущему месяцу." + (k === "pulman" ? " За ноябрь – по конкурентам без Пульмана." : "")) + `</div>`;
 
   // по проектам
@@ -567,27 +605,67 @@ function pageLoc(k) {
     "В середине столбца – изменение к предыдущему месяцу. Ноябрь (светлый столбец) – предварительные данные.");
   h += `<div class="grid2">` + card("Сделки, средняя цена м², тыс. ₽: наш проект и конкуренты", legend([["var(--red)", our], ["var(--blue)", "КО"]]) +
     line(M, [{ name: "КО", color: "var(--blue)", values: DS.map(s => s.ko_price) }].concat(k === "pulman" ? [] : [{ name: our, color: "var(--red)", values: DS.map(s => s.our_price) }]), { d: 0, w: 600, h: 260 })) +
-    card("Сделки, средняя цена м² по локации, тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: DS.map(s => s.price) }], { all: true, w: 600, h: 260, d: 0 })) + `</div>`;
+    card("Сделки, средняя цена м² по локации, тыс. ₽", line(M, [{ name: "Локация", color: "var(--blue)", values: DS.map(s => s.price) }], { all: true, w: 600, h: 260, d: 0, unit: "тыс. руб./кв. м" })) + `</div>`;
   h += card("Сделки по проектам, шт.", table(["Проект", ...M.map((m, i) => i === CUR ? m + "*" : m)],
     Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [esc(p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? `${x} <span class="note">(${sg(pc(x, v[PREV]), 0)})</span>` : "") : (x || ""))] }))
       .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? `${s.n} <span class="note">(${sg(pc(s.n, DS[PREV].n), 0)})</span>` : s.n)] }])), "* ноябрь – предварительно; в скобках – изменение к октябрю.");
   const NV = DL.nov;
   h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 600, lw: 230 })) +
-    card("Сделки по комнатности за ноябрь 2026, шт.", hbar(ROOMS.filter(r => DL.nrooms[r].n).map(r => ({ label: r, value: DL.nrooms[r].n, note: `(${n0(100 * DL.nrooms[r].n / K.n)}%)` })), { d: 0, w: 600, lw: 110 })) + `</div>`;
-  const R = DL.rooms, rowsOf = (key, f, totKey) => ROOMS.filter(r => R[r][key].some(v => v != null && v !== 0)).map(r => ({ cells: [r, ...R[r][key].map(f)] })).concat([{ cls: "tot", cells: ["Всего", ...R["Всего"][totKey || key].map(f)] }]);
-  h += card("Сделки по комнатности по месяцам", `<h3 style="font-size:14px">Доля в сделках, %</h3>` + table(["", ...M], rowsOf("cnt", v => v == null ? "" : nf(v), "cnt").map((r, i, a) => i === a.length - 1 ? { cls: "tot", cells: ["Всего, шт.", ...R["Всего"].cnt] } : r)) +
-    `<h3 style="font-size:14px;margin-top:16px">Средняя площадь, м²</h3>` + table(["", ...M], rowsOf("area", v => v == null ? "" : nf(v))) +
-    `<h3 style="font-size:14px;margin-top:16px">Средняя цена м², тыс. ₽</h3>` + table(["", ...M], rowsOf("price", v => v == null ? "" : nf(v))) +
-    `<h3 style="font-size:14px;margin-top:16px">Средний бюджет лота, млн ₽</h3>` + table(["", ...M], [{ cls: "tot", cells: ["Всего", ...DL.budget.map(v => nf(v))] }]) +
-    `<h3 style="font-size:14px;margin-top:16px">Доля ипотечных сделок, %</h3>` + table(["", ...M], rowsOf("mort", v => v == null ? "" : v + "%")));
+    card("Сделки по комнатности за ноябрь 2026, шт.", pie(ROOMS.map((r, j) => ({ label: r, value: DL.nrooms[r].n, color: ROOMC[j], ink: ROOMINK[j] })).filter(it => it.value), { w: 600, h: 260, center: "сделок", title: "Сделки по комнатности" })) + `</div>`;
+  const R = DL.rooms, TOT = R["Всего"].cnt;
+  // аномалии ноября к октябрю: порог по показателю; для площади, цены и ипотеки – только при ≥ 3 сделках в обоих месяцах
+  const cntOf = (r, i) => r === "Всего" ? TOT[i] : (R[r].cnt[i] || 0) * TOT[i] / 100;
+  const AN = { cnt: { abs: 5, u: " п.п." }, area: { rel: 5 }, price: { rel: 3 }, budget: { rel: 5 }, mort: { abs: 15, u: " п.п." }, n: { rel: 15 } };
+  const anom = (key, r, arr, f) => arr.map((v, i) => {
+    const txt = f(v);
+    if (i !== CUR || v == null || arr[PREV] == null) return txt;
+    const A = AN[key], d = A.abs ? v - arr[PREV] : pc(v, arr[PREV]);
+    if (d == null || Math.abs(d) < (A.abs || A.rel)) return txt;
+    if (key !== "cnt" && key !== "n" && (cntOf(r, CUR) < 3 || cntOf(r, PREV) < 3)) return txt;
+    return { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${f(arr[PREV])} → ${M[CUR]}: ${txt} (${sg(d, 1, A.u || "%")})` };
+  });
+  const rowsOf = (key, f) => ROOMS.filter(r => R[r][key].some(v => v != null && v !== 0)).map(r => ({ cells: [r, ...anom(key, r, R[r][key], f)] }))
+    .concat([{ cls: "tot", cells: ["Всего", ...anom(key, "Всего", R["Всего"][key], f)] }]);
+  const fv = v => v == null ? "" : nf(v);
+  h += card("Сделки по комнатности по месяцам", `<h3 style="font-size:14px">Доля в сделках, %</h3>` + table(["", ...M], rowsOf("cnt", fv).map((r, i, a) => i === a.length - 1 ? { cls: "tot", cells: ["Всего, шт.", ...anom("n", "Всего", TOT, v => v == null ? "" : String(v))] } : r)) +
+    `<h3 style="font-size:14px;margin-top:16px">Средняя площадь, м²</h3>` + table(["", ...M], rowsOf("area", fv)) +
+    `<h3 style="font-size:14px;margin-top:16px">Средняя цена м², тыс. ₽</h3>` + table(["", ...M], rowsOf("price", fv)) +
+    `<h3 style="font-size:14px;margin-top:16px">Средний бюджет лота, млн ₽</h3>` + table(["", ...M], [{ cls: "tot", cells: ["Всего", ...anom("budget", "Всего", DL.budget, v => nf(v))] }]) +
+    `<h3 style="font-size:14px;margin-top:16px">Доля ипотечных сделок, %</h3>` + table(["", ...M], rowsOf("mort", v => v == null ? "" : v + "%")),
+    `Выделены заметные изменения ${M[CUR]} к ${M[PREV]}: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: доля комнатности и доля ипотеки – от 5 и 15 п.п., число сделок – от 15%, площадь и бюджет – от 5%, цена м² – от 3%; для площади, цены и ипотеки – если сделок по комнатности не меньше 3 в обоих месяцах. Наведите на ячейку – значения за оба месяца.`);
+  // доля ипотеки: высокая / низкая – отклонение от локации от 20 п.п., при ≥ 3 сделках
+  const MD = 20, mcell = x => x.n >= 3 && Math.abs(x.mort - K.mort) >= MD
+    ? { v: x.mort + "%", c: x.mort > K.mort ? "hl-a" : "hl-b", t: `${x.mort > K.mort ? "Высокая" : "Низкая"} доля ипотеки: ${x.mort}% при ${K.mort}% по локации (${sg(x.mort - K.mort, 0, " п.п.")})` } : x.mort + "%";
   h += card("Сделки за ноябрь 2026 по проектам", table(["Проект", "Отделка", "Сделки, шт.", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Ср. бюджет лота, млн ₽", "Доля ипотеки"],
-    NV.flatMap(p => [{ cls: p.our ? "our" : "", cells: [`<b>${esc(p.p)}</b>`, p.fin, p.n, nf(p.area), nf(p.price), nf(p.budget), p.mort + "%"] }]
-      .concat((p.corp || []).map(c => ({ cls: "sub", cells: [esc(c.k), c.fin, c.n, nf(c.area), nf(c.price), nf(c.budget), c.mort + "%"] }))))
-      .concat([{ cls: "tot", cells: ["Всего", "", K.n, nf(K.area), nf(K.price), nf(K.budget), K.mort + "%"] }])));
-  const mat = (title, f, tot) => card(title, table(["Проект", ...ROOMS, "Всего"], NV.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r].n ? f(p.rooms[r]) : ""), f(p)] }))
-    .concat([{ cls: "tot", cells: ["Всего", ...ROOMS.map(r => DL.nrooms[r].n ? f(DL.nrooms[r]) : ""), tot] }])));
-  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n) + mat("Средняя площадь, м²", s => nf(s.area), nf(K.area)) +
-    mat("Средняя цена м², тыс. ₽", s => nf(s.price), nf(K.price)) + mat("Средний бюджет лота, млн ₽", s => nf(s.budget), nf(K.budget)) + `</div>` +
+    NV.flatMap(p => [{ cls: p.our ? "our" : "", cells: [`<b>${esc(p.p)}</b>`, p.fin, p.n, nf(p.area), nf(p.price), nf(p.budget), mcell(p)] }]
+      .concat((p.corp || []).map(c => ({ cls: "sub", cells: [esc(c.k), c.fin, c.n, nf(c.area), nf(c.price), nf(c.budget), mcell(c)] }))))
+      .concat([{ cls: "tot", cells: ["Всего", "", K.n, nf(K.area), nf(K.price), nf(K.budget), K.mort + "%"] }])),
+    `Доля ипотеки: <span class="sw" style="background:var(--hlA)"></span>высокая, <span class="sw" style="background:var(--hlB)"></span>низкая – отличается от локации (${K.mort}%) на ${MD} п.п. и больше; проекты и очереди с 3 и более сделками.`);
+  // hl(строка, комнатность|null = «Всего», итоговая строка?) → { c, t } для подсветки ячейки
+  const mat = (title, f, tot, hl, note) => {
+    const cell = (x, r, isTot, txt) => { const o = hl && hl(x, r, isTot); return o ? { v: txt, c: o.c, t: o.t } : txt; };
+    return card(title, table(["Проект", ...ROOMS, "Всего"], NV.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r].n ? cell(p, r, false, f(p.rooms[r])) : ""), cell(p, null, false, f(p))] }))
+      .concat([{ cls: "tot", cells: ["Всего", ...ROOMS.map(r => DL.nrooms[r].n ? cell(null, r, true, f(DL.nrooms[r])) : ""), tot] }])), note);
+  };
+  // 7) лидирующие комнатности в строке: максимум и значения не меньше половины максимума (от 2 сделок)
+  const topRoom = (x, r, isTot) => {
+    if (!r) return null;
+    const src = isTot ? DL.nrooms : x.rooms, v = src[r].n, mx = Math.max(...ROOMS.map(q => src[q].n || 0)), all = isTot ? K.n : x.n;
+    return v >= 2 && v >= mx / 2 ? { c: "top", t: `${isTot ? "Локация" : x.p}: ${r} – ${v} из ${all} сделок (${n0(100 * v / all)}%)` } : null;
+  };
+  // 8) самый дешёвый / самый дорогой бюджет по комнатности (столбцу)
+  const bcol = r => NV.map(p => r ? (p.rooms[r].n ? p.rooms[r].budget : null) : p.budget).filter(v => v != null);
+  const budHl = (x, r, isTot) => {
+    if (isTot) return null;
+    const v = r ? x.rooms[r].budget : x.budget, col = bcol(r);
+    if (col.length < 2 || Math.min(...col) === Math.max(...col)) return null;
+    if (v === Math.min(...col)) return { c: "hl-up", t: `Самый дешёвый лот${r ? " (" + r + ")" : ""}: ${x.p} – ${nf(v)} млн ₽` };
+    if (v === Math.max(...col)) return { c: "hl-dn", t: `Самый дорогой лот${r ? " (" + r + ")" : ""}: ${x.p} – ${nf(v)} млн ₽` };
+    return null;
+  };
+  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n, topRoom, `<span class="sw" style="background:var(--hlA)"></span>Больше всего продано – комнатность с наибольшим числом сделок в проекте и близкие к ней (не меньше половины максимума, от 2 сделок).`) +
+    mat("Средняя площадь, м²", s => nf(s.area), nf(K.area)) +
+    mat("Средняя цена м², тыс. ₽", s => nf(s.price), nf(K.price)) + mat("Средний бюджет лота, млн ₽", s => nf(s.budget), nf(K.budget), budHl, `По каждой комнатности: <span class="sw" style="background:var(--hlUp)"></span>самый дешёвый, <span class="sw" style="background:var(--hlDn)"></span>самый дорогой проект.`) + `</div>` +
     mat("Доля ипотечных сделок за ноябрь 2026", s => s.mort + "%", K.mort + "%");
   if (OCT[k].cond.length) h += `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP);
   return h;
