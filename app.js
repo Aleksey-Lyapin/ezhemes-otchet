@@ -648,12 +648,6 @@ function pageLoc(k) {
       .concat((p.corp || []).map(c => ({ cls: "sub", cells: [esc(c.k), c.fin, c.n, nf(c.area), nf(c.price), nf(c.budget), mcell(c)] }))))
       .concat([{ cls: "tot", cells: ["Всего", "", K.n, nf(K.area), nf(K.price), nf(K.budget), K.mort + "%"] }])),
     `Доля ипотеки: <span class="sw" style="background:var(--hlA)"></span>высокая, <span class="sw" style="background:var(--hlB)"></span>низкая – отличается от локации (${K.mort}%) на ${MD} п.п. и больше; проекты и очереди с 3 и более сделками.`);
-  // hl(строка, комнатность|null = «Всего», итоговая строка?) → { c, t } для подсветки ячейки
-  const mat = (title, f, tot, hl, note) => {
-    const cell = (x, r, isTot, txt) => { const o = hl && hl(x, r, isTot); return o ? { v: txt, c: o.c, t: o.t } : txt; };
-    return card(title, table(["Проект", ...ROOMS, "Всего"], NV.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r].n ? cell(p, r, false, f(p.rooms[r])) : ""), cell(p, null, false, f(p))] }))
-      .concat([{ cls: "tot", cells: ["Всего", ...ROOMS.map(r => DL.nrooms[r].n ? cell(null, r, true, f(DL.nrooms[r])) : ""), tot] }])), note);
-  };
   // 7) по каждой комнатности (столбцу) среди всех проектов: лидер (при равенстве – все) и заметно выше среднего –
   //    не меньше 1,5 × средней по проектам с продажами этой комнатности (от 3 сделок)
   const TOPK = 1.5;
@@ -676,10 +670,20 @@ function pageLoc(k) {
     if (v === Math.max(...col)) return { c: "hl-dn", t: `Самый дорогой лот${r ? " (" + r + ")" : ""}: ${x.p} – ${nf(v)} млн ₽` };
     return null;
   };
-  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n, topRoom, `По каждой комнатности и в целом: <span class="sw" style="background:var(--hlA)"></span>больше всего сделок (при равенстве выделены все), <span class="sw" style="background:var(--hlA2)"></span>заметно выше среднего – в 1,5 раза и больше средней по проектам с продажами этой комнатности (от 3 сделок).`) +
-    mat("Средняя площадь, м²", s => nf(s.area), nf(K.area)) +
-    mat("Средняя цена м², тыс. ₽", s => nf(s.price), nf(K.price)) + mat("Средний бюджет лота, млн ₽", s => nf(s.budget), nf(K.budget), budHl, `По каждой комнатности: <span class="sw" style="background:var(--hlUp)"></span>самый дешёвый, <span class="sw" style="background:var(--hlDn)"></span>самый дорогой проект.`) + `</div>` +
-    mat("Доля ипотечных сделок за ноябрь 2026", s => s.mort + "%", K.mort + "%");
+  // единая таблица «профиль спроса»: столбцы – проекты и Итого; блоки – сделки, площадь, цена м², бюджет, ипотека (с разбивкой по комнатности)
+  const RR = ROOMS.filter(r => DL.nrooms[r].n);
+  const mhl = x => x.n >= 3 && Math.abs(x.mort - K.mort) >= MD ? { c: x.mort > K.mort ? "hl-a" : "hl-b", t: `${x.p}: ${x.mort > K.mort ? "высокая" : "низкая"} доля ипотеки – ${x.mort}% при ${K.mort}% по локации (${sg(x.mort - K.mort, 0, " п.п.")})` } : null;
+  const tdc = (txt, o) => o ? `<td class="${o.c}" title="${esc(o.t)}">${txt}</td>` : `<td>${txt}</td>`;
+  const blk = (name, f, hl) => `<tr class="sec"><td>${name}</td>${NV.map(p => tdc(f(p), hl && hl(p, null, false))).join("")}<td class="it">${f(K)}</td></tr>` +
+    RR.map(r => `<tr class="sub"><td>${r}</td>${NV.map(p => p.rooms[r].n ? tdc(f(p.rooms[r]), hl && hl(p, r, false)) : "<td></td>").join("")}<td class="it">${f(DL.nrooms[r])}</td></tr>`).join("");
+  const prof = `<div class="tw"><table class="prof"><thead><tr><th></th>${NV.map(p => `<th class="${p.our ? "our" : ""}">${esc(p.p)}</th>`).join("")}<th class="it">Итого</th></tr></thead><tbody>` +
+    `<tr class="fin"><td>Отделка</td>${NV.map(p => `<td>${esc(p.fin || "")}</td>`).join("")}<td class="it"></td></tr>` +
+    blk("Сделок, шт.", s => s.n, topRoom) + blk("Ср. площадь, м²", s => nf(s.area)) + blk("Цена м², тыс. ₽", s => nf(s.price)) +
+    blk("Бюджет, млн ₽", s => nf(s.budget), budHl) + blk("Ипотека, %", s => s.mort == null ? "" : s.mort + "%", (x, r) => r ? null : mhl(x)) + `</tbody></table></div>`;
+  h += card("Сделки за ноябрь 2026: профиль спроса", prof,
+    `Сделки – по каждой комнатности и в целом: <span class="sw" style="background:var(--hlA)"></span>больше всего (при равенстве выделены все), <span class="sw" style="background:var(--hlA2)"></span>заметно выше среднего – в 1,5 раза и больше средней по проектам с продажами этой комнатности (от 3 сделок). ` +
+    `Бюджет: <span class="sw" style="background:var(--hlUp)"></span>самый дешёвый, <span class="sw" style="background:var(--hlDn)"></span>самый дорогой проект. ` +
+    `Ипотека: <span class="sw" style="background:var(--hlA)"></span>высокая, <span class="sw" style="background:var(--hlB)"></span>низкая доля – отличается от локации (${K.mort}%) на ${MD} п.п. и больше, при 3 и более сделках.`);
   if (OCT[k].cond.length) h += `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP);
   return h;
 }

@@ -59,6 +59,14 @@ td.heat{position:relative}
 td.hl-up{--hl:var(--hlUp)}td.hl-dn{--hl:var(--hlDn)}td.hl-a,td.top{--hl:var(--hlA)}td.hl-b{--hl:var(--hlB)}td.top2{--hl:var(--hlA2)}td.top{font-weight:700}
 tr td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl))}tr.tot td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl)),var(--chip)}
 td[title]{cursor:help}
+table.prof th{text-align:right;color:var(--ink);min-width:78px;line-height:1.25}
+table.prof th.our{color:var(--red)}
+table.prof th:first-child,table.prof td:first-child{position:sticky;left:0;z-index:1;background:var(--card);min-width:118px}
+table.prof .it{background:var(--chip);font-weight:700}
+table.prof tr.sec td{background:var(--chip);font-weight:700;border-top:1px solid var(--line)}
+table.prof tr.sec td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl)),var(--chip)}
+table.prof tr.fin td{color:var(--ink3);font-size:12px;white-space:normal;vertical-align:top;line-height:1.3}
+table.prof tr.sub td{padding-top:4px;padding-bottom:4px}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin:0 4px 0 2px;border:1px solid var(--line)}
 .chart{width:100%;overflow:visible}
 .chart text{fill:var(--ink2);font:12px Inter}
