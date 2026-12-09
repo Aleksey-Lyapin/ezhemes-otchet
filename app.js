@@ -433,7 +433,13 @@ function computePrived(k, ish) {
   const L = D.locs[k], R0 = L.prived_raw, cfg = D.prived_cfg;
   if (!R0 || !cfg.base[k]) return null;
   const projects = Object.keys(R0.stats), rows = [], skipped = [];
-  ish.lst.forEach(item => {
+  // локации нет в перечне «Исх» (нет нашего проекта) – добавляем все её проекты, не покрытые строками перечня
+  let items = ish.lst;
+  if (!items.includes(cfg.base[k])) {
+    const cov = new Set(items.map(i => resolveItem(i, L.projects)).filter(Boolean).map(g => g[0]));
+    items = items.concat(L.projects.filter(p => !cov.has(p)).sort());
+  }
+  items.forEach(item => {
     const g = resolveItem(item, L.projects);
     if (!g) { skipped.push(item); return; }
     const [proj, corp] = g;
