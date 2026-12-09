@@ -130,9 +130,13 @@ function line(labels, series, o = {}) {
   return s + "</svg>";
 }
 function wrapLabel(s, n, maxLines = 3) {
-  const w = String(s).split(" "), out = [];
+  // длинные слова с дефисом можно переносить после дефиса («(Синара-» / «Девелопмент)»)
+  const w = String(s).split(" ").flatMap(t => t.length > n && t.includes("-") ? t.split(/(?<=-)/).map((p, i) => i ? "\u0001" + p : p) : [t]), out = [];
   let cur = "";
-  w.forEach(t => { if ((cur + " " + t).trim().length > n && cur) { out.push(cur); cur = t; } else cur = (cur + " " + t).trim(); });
+  w.forEach(t => {
+    const glue = t[0] === "\u0001", tt = glue ? t.slice(1) : t, next = cur ? cur + (glue ? "" : " ") + tt : tt;
+    if (next.length > n && cur) { out.push(cur); cur = tt; } else cur = next;
+  });
   if (cur) out.push(cur);
   return out.slice(0, maxLines);
 }
