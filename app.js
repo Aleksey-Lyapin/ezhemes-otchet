@@ -647,11 +647,11 @@ function pageLoc(k) {
     return card(title, table(["Проект", ...ROOMS, "Всего"], NV.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r].n ? cell(p, r, false, f(p.rooms[r])) : ""), cell(p, null, false, f(p))] }))
       .concat([{ cls: "tot", cells: ["Всего", ...ROOMS.map(r => DL.nrooms[r].n ? cell(null, r, true, f(DL.nrooms[r])) : ""), tot] }])), note);
   };
-  // 7) лидирующие комнатности в строке: максимум и значения не меньше половины максимума (от 2 сделок)
+  // 7) лидер продаж по комнатности (столбцу) среди всех проектов; при равенстве – все лидеры; от 2 сделок
   const topRoom = (x, r, isTot) => {
-    if (!r) return null;
-    const src = isTot ? DL.nrooms : x.rooms, v = src[r].n, mx = Math.max(...ROOMS.map(q => src[q].n || 0)), all = isTot ? K.n : x.n;
-    return v >= 2 && v >= mx / 2 ? { c: "top", t: `${isTot ? "Локация" : x.p}: ${r} – ${v} из ${all} сделок (${n0(100 * v / all)}%)` } : null;
+    if (isTot) return null;
+    const v = r ? x.rooms[r].n : x.n, mx = Math.max(...NV.map(p => (r ? p.rooms[r].n : p.n) || 0)), all = r ? DL.nrooms[r].n : K.n;
+    return v >= 2 && v === mx ? { c: "top", t: `Больше всего${r ? " (" + r + ")" : ""}: ${x.p} – ${v} из ${all} сделок локации (${n0(100 * v / all)}%)` } : null;
   };
   // 8) самый дешёвый / самый дорогой бюджет по комнатности (столбцу)
   const bcol = r => NV.map(p => r ? (p.rooms[r].n ? p.rooms[r].budget : null) : p.budget).filter(v => v != null);
@@ -663,7 +663,7 @@ function pageLoc(k) {
     if (v === Math.max(...col)) return { c: "hl-dn", t: `Самый дорогой лот${r ? " (" + r + ")" : ""}: ${x.p} – ${nf(v)} млн ₽` };
     return null;
   };
-  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n, topRoom, `<span class="sw" style="background:var(--hlA)"></span>Больше всего продано – комнатность с наибольшим числом сделок в проекте и близкие к ней (не меньше половины максимума, от 2 сделок).`) +
+  h += `<div class="grid2">` + mat("Сделки за ноябрь 2026, шт.", s => s.n, K.n, topRoom, `<span class="sw" style="background:var(--hlA)"></span>Больше всего продано – проект с наибольшим числом сделок по каждой комнатности и в целом (при равенстве выделены все).`) +
     mat("Средняя площадь, м²", s => nf(s.area), nf(K.area)) +
     mat("Средняя цена м², тыс. ₽", s => nf(s.price), nf(K.price)) + mat("Средний бюджет лота, млн ₽", s => nf(s.budget), nf(K.budget), budHl, `По каждой комнатности: <span class="sw" style="background:var(--hlUp)"></span>самый дешёвый, <span class="sw" style="background:var(--hlDn)"></span>самый дорогой проект.`) + `</div>` +
     mat("Доля ипотечных сделок за ноябрь 2026", s => s.mort + "%", K.mort + "%");
