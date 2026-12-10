@@ -13,6 +13,8 @@ const OCT = {
   pulman: { comp: [], adj: [], cond: [] },
   ekb: [3, 4, 5, 6, 7, 8, 9, 101]
 };
+// «Конкуренты. Общая информация» – из отчёта за ноябрь 2026 (site/nov)
+const NOVCOMP = { alisa: [12], md: [43], dnk: [75], pulman: [] };
 const TABS = [["sum", "Основные выводы"], ["alisa", "Алиса"], ["md", "Милый дом"], ["dnk", "ДНК"], ["pulman", "Пульман"], ["ekb", "Екатеринбург (окт.)"], ["meth", "Методика"]];
 const ROOMS = ["Студия", "1-комн", "2-комн", "3-комн", "4-комн+"];
 
@@ -186,7 +188,7 @@ function table(head, rows, o = {}) {
 const card = (t, body, note) => `<div class="card">${t ? `<h3>${t}</h3>` : ""}${body}${note ? `<div class="note">${note}</div>` : ""}</div>`;
 const legend = items => `<div class="legend">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("")}</div>`;
 const kpi = (l, s, v, d, our) => `<div class="kpi"><div class="l">${l}</div><div class="s">${s}</div><div class="v ${our ? "our" : ""}">${v}</div><div class="d">${d || ""}</div></div>`;
-const slides = (pages, cap) => pages.length ? `<div class="slides">${cap ? `<div class="warn">${cap}</div>` : ""}${pages.map(p => `<img loading="lazy" src="oct/p${String(p).padStart(3, "0")}.jpg" alt="Слайд ${p} отчёта за октябрь 2026">`).join("")}</div>` : "";
+const slides = (pages, cap, dir = "oct", mon = "октябрь") => pages.length ? `<div class="slides">${cap ? `<div class="warn">${cap}</div>` : ""}${pages.map(p => `<img loading="lazy" src="${dir}/p${String(p).padStart(3, "0")}.jpg" alt="Слайд ${p} отчёта за ${mon} 2026">`).join("")}</div>` : "";
 const OCTCAP = "Слайды перенесены из отчёта за октябрь 2026 без изменений: в выгрузках Объектива этих данных нет. Условия продаж на них — на ноябрь 2026 (собраны в конце октября).";
 
 // ---------- условия продаж (Power BI BAZA, стр. «Акции»; cond.js – tools/conditions.py) ----------
@@ -581,7 +583,7 @@ function pageLoc(k) {
   h += card("Основные выводы", `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3><ul class="concl">${expoText(k).map(x => `<li>${x}</li>`).join("")}</ul><h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3><ul class="concl">${dealsText(k).map(x => `<li>${x}</li>`).join("")}</ul>`);
   h += card("Конкуренты в локации", `<div class="chips">${L.list.map(p => `<span class="${p === our || (k === "md" && p === "Милый дом (BAZA)") ? "our" : ""}">${esc(p)}</span>`).join("")}</div>`);
   h += mapCard(k);
-  h += slides(OCT[k].comp.slice(1), "Общая информация о конкурентах – из отчёта за октябрь 2026.");
+  h += slides(NOVCOMP[k], "Общая информация о конкурентах – из отчёта за ноябрь 2026.", "nov", "ноябрь");
 
   // объём предложения
   h += `<h2>Объём предложения</h2><div class="asof">На 30.11.2026</div>`;
