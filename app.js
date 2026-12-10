@@ -197,30 +197,19 @@ const ctext = s => esc(s).replace(/\n/g, "<br>");
 function condSection(k) {
   const C = window.COND, L = C && C.locs[k];
   if (!L) return OCT[k].cond.length ? `<h2>Условия продаж</h2>` + slides(OCT[k].cond, OCTCAP) : "";
-  const our = D.locs[k].our, F = C.f;
-  let h = `<h2>Условия продаж</h2><div class="asof">Действующие акции за ${C.month_name.toLowerCase()} по Power BI BAZA (выгрузка ${C.updated}); сравнение с ${F.prev_ins}</div>`;
-  h += `<div class="legend cleg"><span><i class="c-new"></i>новое условие</span><span><i class="c-chg"></i>изменилось (изменённое <mark class="ins">выделено</mark>)</span><span><i class="c-end"></i>было в ${F.prev_prep}, сейчас нет</span>${L.pending.length ? `<span><i class="c-prev"></i>${F.prev}: за ${F.cur} ещё не внесено</span>` : ""}</div>`;
-  const notes = [];
-  if (L.pending.length) notes.push(`По проектам ${L.pending.map(p => "«" + esc(p) + "»").join(", ")} условия за ${F.cur} в Power BI ещё не внесены – показаны условия за ${F.prev} (серым), сравнение по ним не делается.`);
-  if (L.missing.length) notes.push(`Нет в Power BI: ${L.missing.map(p => "«" + esc(p) + "»").join(", ")}.`);
-  if (notes.length) h += `<div class="warn">${notes.join(" ")}</div>`;
+  // только условия текущего месяца; выделяются новые – которых не было в прошлом месяце (в т.ч. с изменённым текстом)
+  const our = D.locs[k].our, F = C.f, isNew = x => x.st === "new" || x.st === "changed";
+  let h = `<h2>Условия продаж</h2><div class="asof">Действующие акции за ${C.month_name.toLowerCase()} по Power BI BAZA (выгрузка ${C.updated})</div>`;
+  h += `<div class="legend cleg"><span><i class="c-new"></i>новое условие – не было в ${F.prev_prep}</span></div>`;
   CTYPES.forEach(([t, title]) => {
-    const rows = L.items.filter(x => x.t === t).concat(L.ended.filter(x => x.t === t).map(x => ({ ...x, st: "end" })));
+    const rows = L.items.filter(x => x.t === t && x.st !== "prev");
     if (!rows.length) return;
-    const pj = [...new Set(rows.map(x => x.p))].sort((a, b) => a.localeCompare(b, "ru"));
-    const ord = { same: 0, chg: 0, changed: 0, new: 0, prev: 0, end: 1 };
-    const cnt = s => rows.filter(x => x.st === s).length;
+    const pj = [...new Set(rows.map(x => x.p))].sort((a, b) => a.localeCompare(b, "ru")), nn = rows.filter(isNew).length;
     let body = "";
-    pj.forEach(p => {
-      rows.filter(x => x.p === p).sort((a, b) => ord[a.st] - ord[b.st] || (a.s || "").localeCompare(b.s || "")).forEach((x, i) => {
-        const d = x.st === "changed" && x.diff ? x.diff.map(([s, f]) => f && s.trim() ? `<mark class="ins">${ctext(s)}</mark>` : ctext(s)).join("") +
-          `<details class="was"><summary>было в ${F.prev_prep}</summary>${ctext(x.old)}</details>` : ctext(x.d);
-        const cls = { new: "c-new", changed: "c-chg", end: "c-end", prev: "c-prev" }[x.st] || "";
-        body += `<tr class="${cls}${i === 0 ? " c-first" : ""}"><td class="cp${p === our ? " our" : ""}">${i === 0 ? esc(p) : ""}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${d}</td></tr>`;
-      });
-    });
-    const sum = [cnt("new") && `новых – ${cnt("new")}`, cnt("changed") && `изменилось – ${cnt("changed")}`, cnt("end") && `больше нет – ${cnt("end")}`].filter(Boolean).join(", ");
-    h += card(`Действующие акции: ${title.toLowerCase()} <span class="note" style="font-weight:400">· ${rows.length - cnt("end")}${sum ? "; " + sum : ""}</span>`,
+    pj.forEach(p => rows.filter(x => x.p === p).sort((a, b) => (a.s || "").localeCompare(b.s || "")).forEach((x, i) => {
+      body += `<tr class="${isNew(x) ? "c-new" : ""}${i === 0 ? " c-first" : ""}"><td class="cp${p === our ? " our" : ""}">${i === 0 ? esc(p) : ""}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${ctext(x.d)}</td></tr>`;
+    }));
+    h += card(`Действующие акции: ${title.toLowerCase()} <span class="note" style="font-weight:400">· ${rows.length}${nn ? "; новых – " + nn : ""}</span>`,
       `<div class="tw"><table class="cond"><thead><tr><th>Проект</th><th>Дата начала</th><th>Дата окончания</th><th>Описание</th></tr></thead><tbody>${body}</tbody></table></div>`);
   });
   return h;
