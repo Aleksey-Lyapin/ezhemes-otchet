@@ -59,6 +59,12 @@ td.heat{position:relative}
 td.hl-up{--hl:var(--hlUp)}td.hl-dn{--hl:var(--hlDn)}td.hl-a,td.top{--hl:var(--hlA)}td.hl-b{--hl:var(--hlB)}td.top2{--hl:var(--hlA2)}td.top{font-weight:700}
 tr td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl))}tr.tot td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl)),var(--chip)}
 td[title]{cursor:help}
+table.av{font-size:13px}table.av th,table.av td{text-align:left;vertical-align:top}table.av td{white-space:normal;line-height:1.45}
+table.av td.ap{font-weight:600;min-width:150px}table.av td.ap.our{color:var(--red)}table.av td.ad{min-width:120px;color:var(--ink2)}table.av td.av{min-width:320px}
+table.av .ch{color:var(--red);font-weight:600}table.av .was,table.av .q,table.av .na{color:var(--ink3);font-size:12px}table.av .was{margin-top:3px}
+table.av details summary{cursor:pointer;color:var(--ink3);font-size:12px}
+@media (max-width:700px){table.av thead{display:none}table.av,table.av tbody{display:block}table.av tr{display:grid;grid-template-columns:auto 1fr;column-gap:8px;border-top:1px solid var(--line);padding:6px 0}
+table.av td{border:0;padding:2px 6px}table.av td.av{grid-column:1/-1;min-width:0}}
 table.cond{font-size:13px}table.cond th{text-align:left}table.cond td{vertical-align:top;text-align:left}
 table.cond td.cd{white-space:normal;min-width:340px;line-height:1.45}table.cond td.cp{font-weight:600;white-space:normal;min-width:130px}table.cond td.cp.our{color:var(--red)}
 table.cond td{border-bottom:0}table.cond tr.c-first td{border-top:1px solid var(--line)}
@@ -132,6 +138,7 @@ details.calc[open]>summary{color:var(--blue)}
 <div id="tip"></div>
 <script src="data.js"></script>
 <script src="cond.js"></script>
+<script src="av.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
