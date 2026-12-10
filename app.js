@@ -704,18 +704,31 @@ function privedHtml(k, P) {
   h += `</details>`;
   return h;
 }
+// кратко о сделках наших проектов за месяц (под диаграммой приведённых цен сделок)
+const OUR_IN = { alisa: "В Алисе", md: "В Милом доме", dnk: "В ДНК", pulman: "В Пульмане" };
+const nsd = n => n + " " + (n % 10 === 1 && n % 100 !== 11 ? "сделка" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "сделки" : "сделок");
+function ourDealsNote(k, R) {
+  const L = D.locs[k], O = R.filter(r => r.proj === L.our).sort((a, b) => b.our - a.our || a.name.localeCompare(b.name, "ru"));
+  if (!O.length) return "";
+  const n = O.reduce((a, r) => a + r.n, 0), fn = O.reduce((a, r) => a + (r.fin_cost_n || 0), 0), fc = O.reduce((a, r) => a + (r.fin_cost || 0), 0);
+  const parts = O.length > 1 ? " (" + O.map(r => `${esc(r.name.replace(L.our, "").trim() || r.name)} – ${nsd(r.n)}`).join(", ") + ")" : "";
+  const sm = k === "dnk" ? (DNK_SM ? ", включая продажи «Свободы Мысли»" : ", без продаж «Свободы Мысли»") : "";
+  const fin = fn ? `; ${fn === n ? "все" : "из них " + fn} – с доп. отделкой (${nf(fc / 1e6, 2)} млн ₽, вычтена из бюджета), ${fn === n ? "" : "остальные – white box"}` : ", с отделкой white box";
+  return `<b style="color:var(--ink)">${OUR_IN[k]} в ноябре ${nsd(n)}${parts}${sm}${fin.replace(/, $/, "")}. Все сделки приведены к отделке white box.</b><br>`;
+}
 function dealsPrivedHtml(k) {
   const L = D.locs[k], P = L.deals.prived;
   if (!P) return "";
   const R = P.rows, T = P.trend, used = new Set(T.rooms), notIn = Object.keys(T.pts).filter(r => !used.has(r));
   const smNote = k === "dnk" ? (DNK_SM ? " · наш проект – со сделками «Свободы Мысли»" : " · наш проект – без сделок «Свободы Мысли»") : "";
-  let h = `<h2>Приведённые цены сделок</h2><div class="asof">Сделки за ноябрь 2026 · цены приведены к средней площади сделок ${esc(P.base)} – ${nf(P.base_area)} кв. м · без корректировок на доп. скидки и отделку (в ценах сделок они уже учтены)${smNote}</div>`;
+  let h = `<h2>Приведённые цены сделок</h2><div class="asof">Сделки за ноябрь 2026 · цены приведены к отделке white box (под чистовую) и к средней площади сделок ${esc(P.base)} – ${nf(P.base_area)} кв. м · без корректировки на доп. скидки (в ценах сделок они уже учтены)${smNote}</div>`;
   const sw = (st) => `<svg width="22" height="14" style="vertical-align:-2px;margin-right:6px"><defs><pattern id="lg-h-${k}" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--card)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--blue)" stroke-width="2.2"/></pattern></defs><rect x="1" y="1" width="20" height="12" rx="6" fill="${st}" stroke="var(--blue)" stroke-width="1.2"/></svg>`;
   const lg = `<div class="legend"><span>${sw(`url(#lg-h-${k})`)}Чистовая отделка</span><span>${sw("var(--blue2)")}Под чистовую</span><span><i style="background:var(--red)"></i>${esc(P.base)}</span><span style="color:var(--ink3)">Размер круга – объём экспозиции</span></div>`;
   h += card("Приведённая средняя цена м² сделок, тыс. ₽", lg + bubble(R.map(r => ({ label: r.name, x: r.n, y: r.adj, size: r.expo, our: r.our, hatch: r.fin === "Чистовая", pct: r.our ? "" : sg0(100 * r.vs),
-    tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м²${r.our ? "" : ` (${sg0(100 * r.vs)} к ${P.base})`}\nСделок за ноябрь: ${r.n}, ср. площадь ${nf(r.area)} м², ср. цена ${nf(r.price)} тыс. ₽/м²\nОтделка: ${r.fin || "н/д"}\nЭкспозиция на 30.11: ${r.expo ? r.expo + " лот." : "нет"}` })),
+    tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м²${r.our ? "" : ` (${sg0(100 * r.vs)} к ${P.base})`}\nСделок за ноябрь: ${r.n}, ср. площадь ${nf(r.area)} м², ср. цена ${nf(r.price)} тыс. ₽/м²\nОтделка: ${r.fin || "н/д"}${r.fin_corr ? `, корр-ка до white box ${nf(r.fin_corr)} тыс. ₽/м²` : ""}\nЭкспозиция на 30.11: ${r.expo ? r.expo + " лот." : "нет"}` })),
     { id: k, h: R.length > 14 ? 700 : 600, ref: R.find(r => r.our).adj, xlab: "Количество сделок за ноябрь, шт.", ylab: "тыс. ₽/м²", title: "Приведённая цена сделок" }),
-    `Пунктир – приведённая цена ${esc(P.base)}; в круге или рядом со значением – отклонение от неё. Отделка – преобладающая в сделках проекта. Круг с пунктирным контуром – проекта нет в экспозиции на 30.11. По проектам с 1–2 сделками приведённая цена – ориентир, а не устойчивая оценка.`);
+    ourDealsNote(k, R) + `Пунктир – приведённая цена ${esc(P.base)}; в круге или рядом со значением – отклонение от неё. Отделка (штриховка) – преобладающая в сделках проекта; цены всех проектов приведены к white box по корр-кам из «Исх»` +
+    (R.some(r => r.fin_corr) ? ` (${R.filter(r => r.fin_corr).map(r => `${esc(r.name)} ${nf(r.fin_corr)}${r.fin_share < 0.999 ? ` – ${esc(r.fin_key.match(/\((.*)\)/)[1])}, ${n0(100 * r.fin_share)}% площади сделок` : ""}`).join("; ")} тыс. ₽/м²)` : "") + `. Круг с пунктирным контуром – проекта нет в экспозиции на 30.11. По проектам с 1–2 сделками приведённая цена – ориентир, а не устойчивая оценка.`);
   h += `<details class="calc"><summary title="Показать / скрыть расчёт"><svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="show">Показать расчёт</span><span class="hide">Скрыть расчёт</span></summary>`;
   const C = T.cands.slice().sort((a, b) => b.r2 - a.r2);
   h += `<div class="grid2">` + card("Тренд: цена м² от площади (сделки локации)", trendChart(T, P.base_area, "сд."),
@@ -727,10 +740,11 @@ function dealsPrivedHtml(k) {
   h += card("Как считается", `<ul class="concl" style="font-size:14px">
 <li>Проекты и очереди – как в приведённых ценах экспозиции (перечень «Исх»); сделки в корпусах, которых нет в перечне, и проекты локации вне перечня – отдельными строками. Показаны строки со сделками за ноябрь.</li>
 <li>Ср. площадь и ср. цена м² (Σ бюджет / Σ площадь) – по сделкам ноября; наши проекты и Гринвич – из «Сделки для Объектива», остальные – Объектив. Объём экспозиции – лотов в срезе на 30.11.2026.</li>
-<li>Поправка на площадь: цена × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь строки) − 1. Доп. скидки и отделка не корректируются – в ценах сделок они уже учтены.</li>
+<li>Корр-ка на отделку до white box: конкуренты – из «Исх» (как в приведённых ценах экспозиции; на одну секцию / корпус – пропорционально площади сделок этой части); наши проекты – из бюджета сделки вычитается стоимость доп. отделки («Воронка продаж_Екб», лист «Сделки_Алиса_ДМД2», столбец AI). Доп. скидки не корректируются – в ценах сделок они уже учтены.</li>
+<li>Поправка на площадь: (цена + корр-ка на отделку) × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь строки).</li>
 <li>Отклонение – приведённая цена к приведённой цене ${esc(P.base)}.</li></ul>`);
-  h += card("Расчёт приведённых цен сделок", table(["Проект / очередь", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Тренд, тыс. ₽/м²", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту", "Сделок", "Экспозиция, шт."],
-    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), nf(r.area), nf(r.price), nf(r.tr), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }, r.n, r.expo || "—"] }))),
+  h += card("Расчёт приведённых цен сделок", table(["Проект / очередь", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Корр-ка на отделку, тыс. ₽/м²", "Цена white box", "Тренд, тыс. ₽/м²", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту", "Сделок", "Экспозиция, шт."],
+    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), nf(r.area), nf(r.price), Math.abs(r.price_net - r.price) > 1e-6 ? { v: nf(r.price_net - r.price), t: r.fin_cost ? `Стоимость доп. отделки ${r.fin_cost_n} сд. – ${n0(r.fin_cost)} ₽ («Воронка продаж_Екб»), вычтена из бюджета` : r.fin_key + (r.fin_share < 0.999 ? ` – ${n0(100 * r.fin_share)}% площади сделок` : "") } : "—", nf(r.price_net), nf(r.tr), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }, r.n, r.expo || "—"] }))),
     "Экспозиция «—» – проекта (корпуса) нет в срезе Объектива на 30.11.2026.");
   h += `</details>`;
   return h;
