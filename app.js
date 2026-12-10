@@ -163,6 +163,76 @@ function combo(labels, price, area, darea) {
   });
   return s + "</svg>";
 }
+// пузырьковая: x – число сделок, y – приведённая цена, площадь круга – объём экспозиции, штриховка – чистовая отделка
+function bubble(items, o = {}) {
+  const W = 1000, H = o.h || 600, pl = 64, pr = 20, pt = 30, pb = 50, id = "hatch-" + (o.id || "b");
+  const xmax = Math.max(...items.map(it => it.x)) + 1, ys = items.map(it => it.y);
+  const y0 = Math.floor((Math.min(...ys) - 4) / 5) * 5, y1 = Math.ceil((Math.max(...ys) + 4) / 5) * 5;
+  // одна-две точки с очень большим числом сделок сжимают остальные к нулю – тогда шкала X корневая
+  const xs = items.map(it => it.x).sort((a, b) => a - b), p75 = xs[Math.floor(xs.length * 0.75)] || 1, sq = xs[xs.length - 1] > 2.5 * p75;
+  const tx_ = x => sq ? Math.sqrt(x) : x;
+  const X = x => pl + 14 + tx_(x) / tx_(xmax) * (W - pl - pr - 14), Y = y => pt + (y1 - y) / (y1 - y0) * (H - pt - pb);
+  const emax = Math.max(1, ...items.map(it => it.size || 0)), RMAX = 40, RMIN = 7;
+  const rad = it => Math.max(RMIN, Math.sqrt((it.size || 0) / emax) * RMAX);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
+  s += `<defs><pattern id="${id}" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--card)"/><line x1="0" y1="0" x2="0" y2="7" stroke="var(--blue)" stroke-width="2.6"/></pattern>` +
+    `<pattern id="${id}-our" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--card)"/><line x1="0" y1="0" x2="0" y2="7" stroke="var(--red)" stroke-width="2.6"/></pattern></defs>`;
+  const ystep = (y1 - y0) / 5 >= 10 ? 10 : 5;
+  for (let y = y0; y <= y1; y += ystep) s += `<line class="gl" x1="${pl}" x2="${W - pr}" y1="${Y(y)}" y2="${Y(y)}"/><text x="${pl - 8}" y="${Y(y) + 4}" text-anchor="end">${nf(y, 0)}</text>`;
+  const xt = sq ? [0, 1, 2, 3, 5, 10, 15, 20, 30, 40, 50, 75, 100].filter(x => x <= xmax) : (() => { const st = xmax > 24 ? 5 : xmax > 12 ? 2 : 1, a = []; for (let x = 0; x <= xmax; x += st) a.push(x); return a; })();
+  xt.forEach(x => s += `<text x="${X(x)}" y="${H - pb + 18}" text-anchor="middle">${x}</text>`);
+  s += `<text x="${(pl + W - pr) / 2}" y="${H - 8}" text-anchor="middle" style="fill:var(--ink2)">${esc((o.xlab || "") + (sq ? " (шкала сжата к большим значениям)" : ""))}</text>`;
+  if (o.ylab) s += `<text x="${pl - 40}" y="${pt - 14}" style="fill:var(--ink2)">${esc(o.ylab)}</text>`;
+  if (o.ref != null) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(o.ref)}" y2="${Y(o.ref)}" stroke="var(--ink3)" stroke-width="1" stroke-dasharray="5 4"/>`;
+  // круги: большие – снизу, маленькие – поверх
+  const B = items.map(it => ({ it, cx: X(it.x), cy: Y(it.y), r: rad(it) })).sort((a, b) => b.r - a.r || a.it.y - b.it.y);
+  B.forEach(b => {
+    const c = b.it.our ? "var(--red)" : "var(--blue)", fill = b.it.hatch ? `url(#${id}${b.it.our ? "-our" : ""})` : b.it.our ? "var(--red)" : "var(--blue2)";
+    s += `<circle data-tip="${esc(b.it.tip || "")}" cx="${b.cx}" cy="${b.cy}" r="${b.r}" fill="${fill}" fill-opacity="${b.it.hatch || b.it.our ? 1 : 0.9}" stroke="${c}" stroke-width="1.5"${b.it.size ? "" : ' stroke-dasharray="3 2"'}/>`;
+  });
+  // % внутри круга – если центр не закрыт меньшим кругом (они рисуются поверх) и рядом нет другого % внутри
+  const inside = new Set();
+  B.slice().sort((p, q) => q.r - p.r).forEach(b => {
+    if (!b.it.pct || b.r < 17) return;
+    if (B.some(q => q !== b && q.r < b.r && Math.hypot(q.cx - b.cx, q.cy - b.cy) < q.r + 14)) return;
+    if ([...inside].some(q => Math.abs(q.cx - b.cx) < 44 && Math.abs(q.cy - b.cy) < 20)) return;
+    inside.add(b);
+  });
+  // подписи: имя (до 2 строк) + значение; место подбирается вокруг круга (8 направлений, 4 расстояния), дальняя – с выноской
+  const boxes = [], fs = 12.5, lh = 15, ANG = [-90, 90, 0, 180, -45, -135, 45, 135], DST = [3, 16, 34, 60, 90, 125];
+  const over = (a, c) => Math.max(0, Math.min(a.x1, c.x1) - Math.max(a.x0, c.x0)) * Math.max(0, Math.min(a.y1, c.y1) - Math.max(a.y0, c.y0));
+  const circOver = (bx, q) => {  // площадь пересечения прямоугольника с кругом (оценка по сетке 4×4)
+    let n = 0; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const x = bx.x0 + (i + .5) * (bx.x1 - bx.x0) / 4, y = bx.y0 + (j + .5) * (bx.y1 - bx.y0) / 4; if (Math.hypot(x - q.cx, y - q.cy) < q.r + 2) n++; }
+    return n / 16 * (bx.x1 - bx.x0) * (bx.y1 - bx.y0);
+  };
+  let lead = "", txt = "";
+  B.slice().sort((p, q) => q.it.our - p.it.our || q.r - p.r).forEach(b => {
+    const lines = wrapLabel(b.it.label, 26, 3), val = nf(b.it.y) + (b.it.pct && !inside.has(b) ? ` (${b.it.pct})` : "");
+    const w = Math.max(...lines.map(t => tw(t, fs)), tw(val, fs)) + 6, h = (lines.length + 1) * lh;
+    let best = null;
+    DST.forEach((d, di) => ANG.forEach((ang, ai) => {
+      const c = Math.cos(ang * Math.PI / 180), sn = Math.sin(ang * Math.PI / 180);
+      const mx = b.cx + c * (b.r + d + w / 2 * Math.abs(c)), my = b.cy + sn * (b.r + d + h / 2 * Math.abs(sn));
+      const bx = { x0: mx - w / 2, y0: my - h / 2, x1: mx + w / 2, y1: my + h / 2 };
+      let pen = di * 260 + ai * 25;
+      if (bx.x0 < pl || bx.x1 > W - pr || bx.y0 < 0 || bx.y1 > H - pb) pen += 1e7;
+      boxes.forEach(q => pen += over(bx, q) * 60);
+      B.forEach(q => pen += circOver(bx, q) * (q === b ? 60 : 4));
+      if (!best || pen < best.pen) best = { pen, bx, c, sn, d };
+    }));
+    const { bx, c, sn, d } = best; boxes.push(bx);
+    if (d > 10) {  // выноска от края круга к подписи
+      const ex = b.cx + c * b.r, ey = b.cy + sn * b.r, tx = Math.min(Math.max(ex, bx.x0), bx.x1), ty = Math.min(Math.max(ey, bx.y0), bx.y1);
+      lead += `<line x1="${ex}" y1="${ey}" x2="${tx}" y2="${ty}" stroke="var(--ink3)" stroke-width="1"/>`;
+    }
+    const tx = (bx.x0 + bx.x1) / 2, col = b.it.our ? "fill:var(--red);" : "fill:var(--ink);", halo = "paint-order:stroke;stroke:var(--card);stroke-width:3px;";
+    lines.forEach((t, i) => txt += `<text x="${tx}" y="${bx.y0 + lh * (i + 1) - 3}" text-anchor="middle" pointer-events="none" style="${col}${halo}font-weight:600;font-size:${fs}px">${esc(t)}</text>`);
+    txt += `<text x="${tx}" y="${bx.y0 + lh * (lines.length + 1) - 3}" text-anchor="middle" pointer-events="none" style="${col}${halo}font-size:${fs}px">${val}</text>`;
+  });
+  inside.forEach(b => txt += `<text x="${b.cx}" y="${b.cy + 5}" text-anchor="middle" pointer-events="none" style="fill:${b.it.our ? "#fff" : "#14213d"};font-weight:700;font-size:13px;${b.it.hatch ? "paint-order:stroke;stroke:var(--card);stroke-width:4px;fill:var(--ink)" : ""}">${b.it.pct}</text>`);
+  s += lead + txt;
+  return s + "</svg>";
+}
 const mlab = l => String(l).replace(/^([а-яё]+)\s/i, (m, a) => a.toLowerCase() === "май" ? a + " " : a + ". ");
 // круговая (кольцевая) диаграмма: доли по комнатности; цвета – от светлого (студии) к тёмному (4-комн+)
 function pie(items, o = {}) {
@@ -640,9 +710,12 @@ function dealsPrivedHtml(k) {
   const R = P.rows, T = P.trend, used = new Set(T.rooms), notIn = Object.keys(T.pts).filter(r => !used.has(r));
   const smNote = k === "dnk" ? (DNK_SM ? " · наш проект – со сделками «Свободы Мысли»" : " · наш проект – без сделок «Свободы Мысли»") : "";
   let h = `<h2>Приведённые цены сделок</h2><div class="asof">Сделки за ноябрь 2026 · цены приведены к средней площади сделок ${esc(P.base)} – ${nf(P.base_area)} кв. м · без корректировок на доп. скидки и отделку (в ценах сделок они уже учтены)${smNote}</div>`;
-  h += card("Приведённая средняя цена м² сделок, тыс. ₽", hbar(R.map(r => ({ label: r.name, value: r.adj, our: r.our, note: (r.our ? "" : sg0(100 * r.vs) + " · ") + r.n + " сд.",
-    tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м²${r.our ? "" : ` (${sg0(100 * r.vs)} к ${P.base})`}\nСделок за ноябрь: ${r.n}, ср. площадь ${nf(r.area)} м², ср. цена ${nf(r.price)} тыс. ₽/м²\nЭкспозиция на 30.11: ${r.expo ? r.expo + " лот." : "нет"}` })), { d: 1, w: 1000, lw: 360 }),
-    "Подпись – отклонение от нашего проекта и число сделок за ноябрь. По проектам с 1–2 сделками приведённая цена – ориентир, а не устойчивая оценка.");
+  const sw = (st) => `<svg width="22" height="14" style="vertical-align:-2px;margin-right:6px"><defs><pattern id="lg-h-${k}" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--card)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--blue)" stroke-width="2.2"/></pattern></defs><rect x="1" y="1" width="20" height="12" rx="6" fill="${st}" stroke="var(--blue)" stroke-width="1.2"/></svg>`;
+  const lg = `<div class="legend"><span>${sw(`url(#lg-h-${k})`)}Чистовая отделка</span><span>${sw("var(--blue2)")}Под чистовую</span><span><i style="background:var(--red)"></i>${esc(P.base)}</span><span style="color:var(--ink3)">Размер круга – объём экспозиции</span></div>`;
+  h += card("Приведённая средняя цена м² сделок, тыс. ₽", lg + bubble(R.map(r => ({ label: r.name, x: r.n, y: r.adj, size: r.expo, our: r.our, hatch: r.fin === "Чистовая", pct: r.our ? "" : sg0(100 * r.vs),
+    tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м²${r.our ? "" : ` (${sg0(100 * r.vs)} к ${P.base})`}\nСделок за ноябрь: ${r.n}, ср. площадь ${nf(r.area)} м², ср. цена ${nf(r.price)} тыс. ₽/м²\nОтделка: ${r.fin || "н/д"}\nЭкспозиция на 30.11: ${r.expo ? r.expo + " лот." : "нет"}` })),
+    { id: k, h: R.length > 14 ? 700 : 600, ref: R.find(r => r.our).adj, xlab: "Количество сделок за ноябрь, шт.", ylab: "тыс. ₽/м²", title: "Приведённая цена сделок" }),
+    `Пунктир – приведённая цена ${esc(P.base)}; в круге или рядом со значением – отклонение от неё. Отделка – преобладающая в сделках проекта. Круг с пунктирным контуром – проекта нет в экспозиции на 30.11. По проектам с 1–2 сделками приведённая цена – ориентир, а не устойчивая оценка.`);
   h += `<details class="calc"><summary title="Показать / скрыть расчёт"><svg class="eye" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span class="show">Показать расчёт</span><span class="hide">Скрыть расчёт</span></summary>`;
   const C = T.cands.slice().sort((a, b) => b.r2 - a.r2);
   h += `<div class="grid2">` + card("Тренд: цена м² от площади (сделки локации)", trendChart(T, P.base_area, "сд."),
