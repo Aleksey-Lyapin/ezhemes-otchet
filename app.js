@@ -502,9 +502,43 @@ function marketText(k) {
   }
   return o;
 }
+// конкуренты по классу, срокам сдачи и стадии (таблица «Конкуренты. Общая информация» со структурой по корпусам – compinfo_objective.py)
+function compText(k) {
+  const C = window.COMPINFO, R = C && C.locs[k], L = D.locs[k], S = L.prived_raw && L.prived_raw.stats;
+  if (!R || !S || !R.some(r => r.units)) return {};
+  const our = L.our, o = {}, orow = R.find(r => r.p === our), comp = R.filter(r => r.p !== our && r.units);
+  const U = R.filter(r => r.units).flatMap(r => r.units.map(u => { const s = (S[r.p] || {})[u.c]; return { ...u, p: r.p, multi: r.units.length > 1, n: s ? s.n : 0, sc: s ? s.sc : 0, sa: s ? s.sa : 0 }; }));
+  const nm = u => u.multi ? `${u.p}, ${u.lab}` : u.p, pr = a => { const sa = a.reduce((x, u) => x + u.sa, 0); return sa ? a.reduce((x, u) => x + u.sc, 0) / sa / 1000 : null; };
+  const ou = U.find(u => u.p === our);
+  // класс
+  if (orow) {
+    const cls = {}; comp.forEach(r => uniq(r.cls.split(" / ")).forEach(c => (cls[c] = cls[c] || []).push(r.p)));
+    o.cls = `${our} – ${orow.cls.toLowerCase()}-класс; у конкурентов – ` + Object.entries(cls).sort((a, b) => b[1].length - a[1].length)
+      .map(([c, ps]) => `${c.toLowerCase()} у ${ps.length} из ${comp.length}${ps.length <= 4 ? ` (${ps.join(", ")})` : ""}`).join(", ") + ".";
+  }
+  // сроки сдачи: доли лотов конкурентов в экспозиции на 30.11
+  const CU = U.filter(u => u.p !== our && u.n > 0), tot = CU.reduce((a, u) => a + u.n, 0);
+  const grp = u => u.st === "done" || (u.y && u.y <= 2026) ? 2026 : u.y || 0, G = {};
+  CU.forEach(u => (G[grp(u)] = G[grp(u)] || []).push(u));
+  const gl = g => g === 2026 ? "в сданных домах или со сдачей в 2026 г." : g ? `со сдачей в ${g} г.` : "срок не указан";
+  o.due = `Сроки сдачи: из ${n0(tot)} лотов конкурентов в экспозиции на 30.11 ` + Object.keys(G).map(Number).sort((a, b) => a - b).map(g => {
+    const a = G[g], n = a.reduce((x, u) => x + u.n, 0);
+    return `${n0(100 * n / tot)}% – ${gl(g)} (${uniq(a.map(u => u.p)).join(", ")})`;
+  }).join("; ") + "." + (ou ? ` ${our} – сдача ${ou.due}, ${ou.stage}.` : "");
+  // прямые конкуренты по сроку – корпуса со сдачей в тот же год, что у нашего проекта, и позже
+  if (ou && ou.y) {
+    const near = CU.filter(u => u.st === "build" && u.y >= ou.y).sort((a, b) => a.y - b.y || a.q - b.q), np = pr(near), op = ou.sa ? ou.sc / ou.sa / 1000 : null;
+    if (near.length) o.near = `Ближе всего к ${our === "Пульман" ? "Пульману" : our} по сроку – корпуса со сдачей в ${ou.y} г.: ${near.map(u => `${nm(u)} – ${u.due}, ${u.stage}, ${u.n} ${lots(u.n)}, ${nf(pr([u]))} тыс. ₽/м²`).join("; ")}. ` +
+      `Их средневзвешенная цена по прайсам – ${nf(np)} тыс. ₽/м²` + (op ? `; ${our} (${nf(op)} тыс. ₽/м²) ${op < np ? "дешевле" : "дороже"} их на ${nf(Math.abs(100 * (op / np - 1)))}%.` : ".");
+    const early = CU.filter(u => u.st === "build" && /котлован|нулев/i.test(u.stage || ""));
+    if (early.length) o.early = `На той же ранней стадии (котлован / нулевой цикл)${ou && /котлован|нулев/i.test(ou.stage) ? `, что и ${our},` : ""} – ${early.map(u => `${nm(u)} (сдача ${u.due}, ${u.n} ${lots(u.n)}, ${nf(pr([u]))} тыс. ₽/м²)`).join(", ")}; остальные конкуренты уже возводят каркас или сданы.`;
+  }
+  return o;
+}
 function conclHtml(k) {
-  const e = expoText(k), d = dealsText(k), m = marketText(k), ul = a => `<ul class="concl">${a.filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`;
+  const e = expoText(k), d = dealsText(k), m = marketText(k), c = compText(k), ul = a => `<ul class="concl">${a.filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`;
   return `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3>${ul([e.vol, e.rooms, e.price, e.rank, e.chg, e.prived])}` +
+    (c.due ? `<h3 style="font-size:14px;margin-top:14px">КОНКУРЕНТЫ: КЛАСС, СРОКИ СДАЧИ, СТАДИЯ СТРОИТЕЛЬСТВА</h3>${ul([c.cls, c.due, c.near, c.early])}` : "") +
     `<h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3>${ul([d.cnt, d.lead, d.price, d.struct, d.mort, d.prived])}` +
     (m.cond || m.av ? `<h3 style="font-size:14px;margin-top:14px">УСЛОВИЯ ПРОДАЖ И АГЕНТСКОЕ ВОЗНАГРАЖДЕНИЕ</h3>${ul([m.cond, m.av])}` : "");
 }
@@ -1218,8 +1252,8 @@ function pageSum() {
   h += card("Ключевые показатели по локациям", table(["Локация", "Экспозиция, шт.", "МкМ", "Цена экспозиции, тыс. ₽/м²", "МкМ", "Цена с доп. скидками, тыс. ₽/м²", "Сделки ноя, шт.", "МкМ", "Цена сделок, тыс. ₽/м²", "МкМ", "Ипотека", "Наш проект: лоты / цена м²", "Наш проект: сделки / цена м²"], rows),
     "Цена с доп. скидками – средневзвешенная цена экспозиции за вычетом доп. скидок из листа «Исх» (по проектам и очередям). Пульман: экспозиция, цены и МкМ – по конкурентам локации, без Пульмана (истории по нему нет); Пульман – лоты со статусом «Свободно» (лист «Пульман_Экспоз»).");
   Object.entries(D.locs).forEach(([k, L]) => {
-    const e = expoText(k), d = dealsText(k), m = marketText(k);
-    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, d.cnt, d.lead, d.price, d.mort, d.prived, m.av].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
+    const e = expoText(k), d = dealsText(k), m = marketText(k), c = compText(k);
+    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, c.near, d.cnt, d.lead, d.price, d.mort, d.prived, m.av].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
   });
   h += card("Общие тренды (по данным выгрузок)", `<ul class="concl">${trends().map(x => `<li>${x}</li>`).join("")}</ul>`);
   return h;
