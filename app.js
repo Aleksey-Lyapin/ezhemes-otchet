@@ -805,11 +805,17 @@ function pageLoc(k) {
 
   // по проектам
   const P = E.projects;
+  // 3 наибольших изменения экспозиции в штуках (по модулю, при равенстве – все), 0 не выделяется
+  const TOP3 = [...P.filter(p => p.n_prev != null).map(p => Math.abs(p.n - p.n_prev))].sort((a, b) => b - a).slice(0, 3).pop() || Infinity;
+  const PN = P.reduce((a, p) => a + p.n, 0), PNP = P.reduce((a, p) => a + (p.n_prev || 0), 0), PNC = P.reduce((a, p) => a + (p.n_prev == null ? 0 : p.n), 0), NOPREV = P.filter(p => p.n_prev == null).map(p => p.p);
   h += `<h2>Экспозиция по проектам</h2><div class="asof">На 30.11.2026</div>`;
   h += `<div class="grid2">` + card("Экспозиция по проектам, шт.", hbar(P.map(p => ({ label: p.p, value: p.n, our: p.our, note: nf(p.share) + "%" })), { d: 0, w: 600, lw: 230 })) +
     card("Изменение за месяц", table(["Проект", "Ноябрь", "Октябрь", "Изм.", "Изм., %"],
-      P.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), n0(p.n), p.n_prev == null ? "—" : n0(p.n_prev), p.n_prev == null ? "—" : { v: sgi(p.n - p.n_prev), c: cls(p.n - p.n_prev) }, { v: sg(pc(p.n, p.n_prev)), c: cls(pc(p.n, p.n_prev)) }] }))
-        .concat([{ cls: "tot", cells: ["Всего", n0(P.reduce((a, p) => a + p.n, 0)), n0(P.reduce((a, p) => a + (p.n_prev || 0), 0)), "", ""] }]))) + `</div>`;
+      P.map(p => {
+        const d = p.n_prev == null ? null : p.n - p.n_prev, hl = d && Math.abs(d) >= TOP3 ? (d > 0 ? " hl-up" : " hl-dn") : "", t = hl ? `Одно из наибольших изменений: октябрь ${n0(p.n_prev)} → ноябрь ${n0(p.n)} (${sgi(d)} шт., ${sg(pc(p.n, p.n_prev))})` : "";
+        return { cls: p.our ? "our" : "", cells: [esc(p.p), n0(p.n), p.n_prev == null ? "—" : n0(p.n_prev), d == null ? "—" : { v: d === 0 ? "0" : sgi(d), c: cls(d) + hl, t }, { v: sg(pc(p.n, p.n_prev)), c: cls(pc(p.n, p.n_prev)) + hl, t }] };
+      }).concat([{ cls: "tot", cells: ["Всего", n0(PN), n0(PNP), { v: sgi(PNC - PNP), c: cls(PNC - PNP) }, { v: sg(pc(PNC, PNP)), c: cls(pc(PNC, PNP)) }] }])),
+      `Выделены 3 проекта с наибольшим изменением экспозиции в штуках (при равенстве – все): <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение.` + (NOPREV.length ? ` Изменение «Всего» – без проектов, по которым нет данных за октябрь (${NOPREV.map(esc).join(", ")}).` : "")) + `</div>`;
   h += card("Экспозиция по проектам и комнатности, шт.", table(["Проект", ...ROOMS, "Всего"], P.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r] || ""), n0(p.n)] }))));
 
   // цены
