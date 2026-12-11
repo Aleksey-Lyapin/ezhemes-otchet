@@ -734,7 +734,15 @@ function ourDealsNote(k, R) {
   const parts = O.length > 1 ? " (" + O.map(r => `${esc(r.name.replace(L.our, "").trim() || r.name)} – ${nsd(r.n)}`).join(", ") + ")" : "";
   const sm = k === "dnk" ? (DNK_SM ? ", включая продажи «Свободы Мысли»" : ", без продаж «Свободы Мысли»") : "";
   const fin = fn ? `; ${fn === n ? "все" : "из них " + fn} – с доп. отделкой (${nf(fc / 1e6, 2)} млн ₽, вычтена из бюджета), ${fn === n ? "" : "остальные – white box"}` : ", с отделкой white box";
-  return `<b style="color:var(--ink)">${OUR_IN[k]} в ноябре ${nsd(n)}${parts}${sm}${fin.replace(/, $/, "")}. Все сделки приведены к отделке white box.</b><br>`;
+  // тип оплаты (столбец O) и средняя скидка (столбец K) – «Воронка продаж_Екб», лист «Сделки_Алиса_ДМД2»
+  const pay = {}, disc = O.flatMap(r => r.disc || []);
+  O.forEach(r => Object.entries(r.pay || {}).forEach(([t, c]) => pay[t] = (pay[t] || 0) + c));
+  const pn = Object.values(pay).reduce((a, c) => a + c, 0), ORD = ["Ипотека", "100% оплата", "Рассрочка"];
+  const pays = Object.entries(pay).sort((a, b) => (ORD.indexOf(a[0]) + 1 || 9) - (ORD.indexOf(b[0]) + 1 || 9) || b[1] - a[1]).map(([t, c]) => `${t === "100% оплата" ? t : t.toLowerCase()} – ${c}`).join(", ");
+  const dm = disc.length ? disc.reduce((a, x) => a + x, 0) / disc.length : null;
+  const cov = m => m < n ? ` (по ${m} из ${n} сделок)` : "";
+  const extra = (pn ? ` Тип оплаты: ${pays}${cov(pn)}.` : "") + (dm != null ? ` Средняя скидка – ${nf(Math.abs(dm))}%${cov(disc.length)}.` : "");
+  return `<b style="color:var(--ink)">${OUR_IN[k]} в ноябре ${nsd(n)}${parts}${sm}${fin.replace(/, $/, "")}.${extra} Все сделки приведены к отделке white box.</b><br>`;
 }
 function dealsPrivedHtml(k) {
   const L = D.locs[k], P = L.deals.prived;
