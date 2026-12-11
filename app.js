@@ -865,7 +865,7 @@ function pageLoc(k) {
     const txt = f(v);
     if (i !== CUR || v == null || arr[PREV] == null) return txt;
     const A = AN[key], d = A.abs ? v - arr[PREV] : pc(v, arr[PREV]);
-    if (d == null || Math.abs(d) < (A.abs || A.rel)) return txt;
+    if (d == null || Math.abs(d) < (key === "mort" && r === "Всего" ? 5 : A.abs || A.rel)) return txt;  // доля ипотеки в целом по локации – от 5 п.п.
     if (key !== "cnt" && key !== "n" && (cntOf(r, CUR) < 3 || cntOf(r, PREV) < 3)) return txt;
     return { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${f(arr[PREV])} → ${M[CUR]}: ${txt} (${sg(d, 1, A.u || "%")})` };
   });
@@ -877,7 +877,7 @@ function pageLoc(k) {
     `<h3 style="font-size:14px;margin-top:16px">Средняя цена м², тыс. ₽</h3>` + table(["", ...M], rowsOf("price", fv)) +
     `<h3 style="font-size:14px;margin-top:16px">Средний бюджет лота, млн ₽</h3>` + table(["", ...M], [{ cls: "tot", cells: ["Всего", ...anom("budget", "Всего", DL.budget, v => nf(v))] }]) +
     `<h3 style="font-size:14px;margin-top:16px">Доля ипотечных сделок, %</h3>` + table(["", ...M], rowsOf("mort", v => v == null ? "" : v + "%")),
-    `Выделены заметные изменения ${M[CUR]} к ${M[PREV]}: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: доля комнатности и доля ипотеки – от 5 и 15 п.п., число сделок – от 15%, площадь и бюджет – от 5%, цена м² – от 3%; для площади, цены и ипотеки – если сделок по комнатности не меньше 3 в обоих месяцах. Наведите на ячейку – значения за оба месяца.`);
+    `Выделены заметные изменения ${M[CUR]} к ${M[PREV]}: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: доля комнатности – от 5 п.п., доля ипотеки – от 15 п.п. по комнатности и от 5 п.п. в строке «Всего», число сделок – от 15%, площадь и бюджет – от 5%, цена м² – от 3%; для площади, цены и ипотеки – если сделок по комнатности не меньше 3 в обоих месяцах. Наведите на ячейку – значения за оба месяца.`);
   // доля ипотеки: высокая / низкая – отклонение от локации от 20 п.п., при ≥ 3 сделках
   const MD = 20, mcell = x => x.n >= 3 && Math.abs(x.mort - K.mort) >= MD
     ? { v: x.mort + "%", c: x.mort > K.mort ? "hl-a" : "hl-b", t: `${x.mort > K.mort ? "Высокая" : "Низкая"} доля ипотеки: ${x.mort}% при ${K.mort}% по локации (${sg(x.mort - K.mort, 0, " п.п.")})` } : x.mort + "%";
