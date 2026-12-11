@@ -785,9 +785,20 @@ function pageLoc(k) {
   h += card("Экспозиция локации по месяцам, шт.", legend([["var(--blue)", "Экспозиция локации"], ["var(--red)", `Доля ${our} (подпись под столбцом)`]]) +
     vbar({ labels: M, values: S.map(s => s.n), under: i => S[i].our ? nf(100 * S[i].our / S[i].n) + "%" : "", mid: i => S[i].dn != null ? sg(S[i].dn) : "", tip: i => `${M[i]}: ${n0(S[i].n)} лотов${S[i].dn != null ? " (" + sg(S[i].dn) + " к пред. месяцу)" : ""}, ${our} – ${S[i].our}` }) + expoWhyList(S, our),
     "В середине столбца – изменение к предыдущему месяцу. Пояснения – проекты с наибольшим вкладом в изменение (изменение числа лотов в продаже, шт.). " + (k === "pulman" ? "Пульман – только ноябрь (цены и статусы на текущую дату из прайса), изменение за ноябрь – по конкурентам без Пульмана. Срезы – на последний день месяца (сентябрь – на 29.09)." : "Срезы экспозиции – на последний день месяца (сентябрь – на 29.09)."));
+  // аномалии экспозиции ноября к октябрю: кол-во – от 5% и от 10 лотов; площадь – от 1%; цена м² – от 0,5%; только если лотов по комнатности ≥ 10 в обоих месяцах
+  const EXA = { n: "Количество лотов", area: "Средняя площадь", price: "Средняя цена м²" };
+  const exA = (key, r, d, txt) => {
+    const c = cls(d), big = r.n >= 10 && r.n_prev >= 10;
+    const hit = d != null && big && (key === "n" ? Math.abs(d) >= 10 && Math.abs(r.dn) >= 5 : Math.abs(d) >= (key === "area" ? 1 : 0.5) - 1e-9);
+    if (!hit) return { v: txt, c };
+    const f = key === "n" ? x => n0(x) + " шт." : x => nf(x) + (key === "area" ? " м²" : " тыс. ₽");
+    const a = key === "n" ? [r.n_prev, r.n] : key === "area" ? [r.area_prev, r.area] : [r.price_prev, r.price];
+    return { v: txt, c: c + (d > 0 ? " hl-up" : " hl-dn"), t: `${EXA[key]}, ${r.room}: октябрь ${f(a[0])} → ноябрь ${f(a[1])} (${key === "n" ? sgi(d) + " шт., " + sg(r.dn) : sg(d)})` };
+  };
   h += card("Экспозиция за ноябрь 2026 и сравнение с предыдущим месяцем" + (k === "pulman" ? " (конкуренты, без Пульмана)" : ""), table(
     ["Комнаты", "Экспозиция<br>ноябрь", "Экспозиция<br>октябрь", "МкМ, шт.", "МкМ, %", "Ср. площадь<br>ноябрь", "Ср. площадь<br>октябрь", "МкМ, %", "Ср. цена м²<br>ноябрь, тыс. ₽", "Ср. цена м²<br>октябрь, тыс. ₽", "МкМ, %"],
-    E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), r.n_prev == null ? "" : { v: r.n === r.n_prev ? "0" : sgi(r.n - r.n_prev), c: cls(r.n - r.n_prev) }, { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), { v: sg(r.darea), c: cls(r.darea) }, nf(r.price), nf(r.price_prev), { v: sg(r.dprice), c: cls(r.dprice) }] }))));
+    E.rooms.map(r => ({ cls: r.room === "Всего" ? "tot" : "", cells: [r.room, n0(r.n), n0(r.n_prev), r.n_prev == null ? "" : exA("n", r, r.n - r.n_prev, r.n === r.n_prev ? "0" : sgi(r.n - r.n_prev)), { v: sg(r.dn), c: cls(r.dn) }, nf(r.area), nf(r.area_prev), exA("area", r, r.darea, sg(r.darea)), nf(r.price), nf(r.price_prev), exA("price", r, r.dprice, sg(r.dprice))] }))),
+    `Выделены заметные изменения ноября к октябрю: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: количество – от 5% и не меньше 10 лотов, средняя площадь – от 1%, средняя цена м² – от 0,5%; комнатности, где лотов меньше 10 хотя бы в одном месяце, не выделяются. Наведите на ячейку – значения за оба месяца.`);
   h += card("Экспозиция: средняя цена м² и средняя площадь", legend([["var(--blue)", "Средняя цена м², тыс. ₽ (линия)"], ["var(--blue2)", "Средняя площадь, м² (столбцы)"]]) +
     combo(M, S.map(s => s.price), S.map(s => s.area), S.map(s => s.darea)),
     "В середине столбца – изменение средней площади к предыдущему месяцу." + (k === "pulman" ? " За ноябрь – по конкурентам без Пульмана." : ""));
