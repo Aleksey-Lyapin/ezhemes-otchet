@@ -113,7 +113,7 @@ function line(labels, series, o = {}) {
     const lab = new Set(o.all ? vs.map(p => p[1]) : [vs[0]?.[1], vs[vs.length - 1]?.[1], vs.reduce((a, b) => b[0] > a[0] ? b : a, vs[0])?.[1], vs.reduce((a, b) => b[0] < a[0] ? b : a, vs[0])?.[1]]);
     vs.forEach(([v, i]) => {
       s += `<circle cx="${X(i)}" cy="${Y(v)}" r="4.5" fill="${se.color}" stroke="var(--card)" stroke-width="2"/>`;
-      if (lab.has(i) && !o.nolab) s += `<text class="v" x="${X(i)}" y="${Y(v) - 10}" text-anchor="middle">${nf(v, o.d ?? 1)}</text>`;
+      if (lab.has(i)) s += `<text class="v" x="${X(i)}" y="${Y(v) - 10}" text-anchor="middle">${nf(v, o.d ?? 1)}</text>`;
     });
   });
   if (o.unit && series.length === 1) {  // одна линия: изменение за последний месяц – в правом верхнем углу
@@ -325,107 +325,6 @@ function avSection(k) {
   let h = `<h2>Агентское вознаграждение</h2><div class="asof">Тарифная карта Нмаркет.ПРО на ${A.date}, только квартиры; условия по коммерции, паркингу и кладовым не показаны.` +
     (cmp ? ` <span style="color:var(--red);font-weight:600">Красным</span> – изменились ставки (%) по сравнению с ${esc(A.prev_src)}${nch ? ` (${nch} ${plural(nch, "проект", "проекта", "проектов")})` : " (изменений нет)"}.` : " Сравнения с прошлым месяцем нет: в прошлом отчёте этой локации не было.") + `</div>`;
   h += card("Размер агентского вознаграждения", `<div class="tw"><table class="av"><thead><tr><th>Проект</th><th>Застройщик</th><th></th><th>Размер АВ (только на квартиры)</th></tr></thead><tbody>${body}</tbody></table></div>`);
-  return h;
-}
-
-// ---------- дополнительная аналитика (черновые блоки, пользователь выберет, что оставить) ----------
-function scatterVvod(pts) {  // цена м² по корпусам и плановый срок ввода
-  const W = 1000, H = 320, pl = 52, pr = 20, pt = 16, pb = 34;
-  const t = pts.map(p => Date.parse(p.vvod)), y = pts.map(p => p.price);
-  const t0 = Math.min(...t), t1 = Math.max(...t), y0 = Math.min(...y), y1 = Math.max(...y);
-  const tp = (t1 - t0) * 0.05 || 1.6e10, yp = (y1 - y0) * 0.12 || 10;
-  const X = v => pl + (v - t0 + tp) / (t1 - t0 + 2 * tp) * (W - pl - pr), Y = v => pt + (y1 + yp - v) / (y1 - y0 + 2 * yp) * (H - pt - pb);
-  const R = n => 4 + Math.sqrt(n) * 1.1;
-  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Цена м² и срок ввода">`;
-  const step = Math.max(5, Math.round((y1 - y0 + 2 * yp) / 5 / 5) * 5);
-  for (let v = Math.ceil((y0 - yp) / step) * step; v <= y1 + yp; v += step) s += `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v, 0)}</text>`;
-  const ya = new Date(t0 - tp).getFullYear(), yb = new Date(t1 + tp).getFullYear();
-  for (let yy = ya; yy <= yb + 1; yy++) { const v = Date.UTC(yy, 0, 1); if (v > t0 - tp && v < t1 + tp) s += `<line x1="${X(v)}" x2="${X(v)}" y1="${pt}" y2="${H - pb}" stroke="var(--line)" stroke-dasharray="3 3"/><text x="${X(v)}" y="${H - 12}" text-anchor="middle">${yy}</text>`; }
-  pts.slice().sort((a, b) => b.n - a.n).forEach(p => {
-    const c = p.our ? "var(--red)" : "var(--blue)";
-    s += `<circle data-tip="${esc(`${p.p}${p.k ? ", " + p.k : ""}\nввод ${p.q}${p.ready != null ? ", готовность " + p.ready + "%" : ""}\n${nf(p.price)} тыс. ₽/м², ${p.n} лот.`)}" cx="${X(Date.parse(p.vvod))}" cy="${Y(p.price)}" r="${R(p.n)}" fill="${c}" fill-opacity="${p.our ? 0.95 : 0.55}" stroke="var(--card)" stroke-width="2"/>`;
-  });
-  pts.filter(p => p.our).forEach(p => s += `<text class="v" x="${X(Date.parse(p.vvod))}" y="${Y(p.price) - R(p.n) - 6}" text-anchor="middle" style="fill:var(--red)">${esc(p.p + (p.k ? ", " + p.k : ""))}</text>`);
-  return s + `<text x="${pl}" y="11" style="fill:var(--ink2)">тыс. ₽/м²</text></svg>`;
-}
-
-function extraSection(k) {
-  const L = D.locs[k], X = L.extra, our = L.our, M = D.months;
-  if (!X) return "";
-  const hlv = (v, good, bad) => v == null ? "" : v >= bad ? "hl-dn" : v <= good ? "hl-up" : "";
-  const pp = (v, d = 0) => v == null ? "—" : nf(v, d) + "%";
-  const ourCls = p => p === our ? "our" : "";
-  let h = `<h2>Дополнительная аналитика (на выбор)</h2><div class="asof">Черновые блоки по данным Объектива, CRM и Power BI – после просмотра лишние уберём. Ноябрь по сделкам предварительный (регистрация с задержкой).</div>`;
-
-  // 0. главное за месяц
-  if (X.highlights.length) h += card("Главное за месяц (собирается автоматически)", `<ul class="why" style="border:0;margin-top:0;padding-top:0">${X.highlights.map(t => `<li>${esc(t)}</li>`).join("")}</ul>`);
-
-  // 1. запас предложения
-  const S = X.supply, mcell = r => ({ v: r.months == null ? "—" : nf(r.months, 0), c: hlv(r.months == null ? null : Math.round(r.months), 6, 24), t: r.months == null ? "" : `${n0(r.n)} лот. / ${nf(r.sales)} сделок в мес. = ${nf(r.months, 1)} мес.` });
-  h += `<div class="grid2">` + card("1. Запас предложения по проектам, мес.", table(["Проект", "Экспозиция<br>30.11, шт.", "Сделок в мес.<br>(авг–окт)", "Запас,<br>мес."],
-    S.rows.map(r => ({ cls: ourCls(r.name), cells: [esc(r.name), n0(r.n), nf(r.sales), mcell(r)] })).concat([{ cls: "tot", cells: ["Всего", n0(S.tot.n), nf(S.tot.sales), mcell(S.tot)] }])),
-    `Запас = экспозиция на 30.11 ÷ среднее число сделок в месяц за август–октябрь (ноябрь неполный). <span class="sw" style="background:var(--hlUp)"></span>до 6 мес. – быстро распродаётся, <span class="sw" style="background:var(--hlDn)"></span>от 24 мес. – затоваривание.`) +
-    card("1. Запас предложения по комнатности, мес.", table(["Комнаты", "Экспозиция<br>30.11, шт.", "Сделок в мес.<br>(авг–окт)", "Запас,<br>мес."],
-      S.rooms.map(r => ({ cells: [r.name, n0(r.n), nf(r.sales), mcell(r)] })).concat([{ cls: "tot", cells: ["Всего", n0(S.tot.n), nf(S.tot.sales), mcell(S.tot)] }])),
-      "Где предложение быстро вымывается, а где его избыток – по всей локации.") + `</div>`;
-
-  // 2. бюджеты
-  const B = X.budget, bmax = Math.max(...B.rows.flatMap(r => [r.e || 0, r.d || 0, r.o || 0]));
-  const bar = (v, c) => v == null ? "—" : `<div class="xb"><b><i style="width:${100 * v / bmax}%;background:${c}"></i></b><span>${nf(v, 0)}%</span></div>`;
-  h += card("2. Спрос и предложение по бюджету лота", table(["Бюджет, млн ₽", `Предложение 30.11<br>(${n0(B.te)} лот.)`, `Сделки сен–ноя<br>(${n0(B.td)} шт.)`, "Разница,<br>п.п.", `${esc(our)}<br>(${n0(B.to)} лот.)`],
-    B.rows.filter(r => r.en || r.dn || r.on).map(r => { const g = r.d != null && r.e != null ? r.d - r.e : null; return { cells: [r.b, bar(r.e, "var(--blue2)"), bar(r.d, "var(--blue)"), { v: sg(g, 0, ""), c: g == null ? "" : g >= 5 ? "hl-up" : g <= -5 ? "hl-dn" : "", t: g == null ? "" : `${r.b} млн ₽: ${r.en} лот. в предложении, ${r.dn} сделок` }, bar(r.o, "var(--red)")] }; })),
-    `Доли в % от всех лотов / сделок локации. <span class="sw" style="background:var(--hlUp)"></span>дефицит – доля в сделках выше доли в предложении на 5 п.п. и больше, <span class="sw" style="background:var(--hlDn)"></span>избыток – ниже на 5 п.п. и больше. Последний столбец – структура нашего предложения.`);
-
-  // 3. доля нашего проекта
-  if (X.share) {
-    h += card(`3. ${esc(our)}: доля в экспозиции и в сделках локации, %`, legend([["var(--blue)", "Доля в экспозиции (на конец месяца)"], ["var(--red)", "Доля в сделках месяца"]]) +
-      line(M, [{ name: "экспозиция", color: "var(--blue)", values: X.share.expo }, { name: "сделки", color: "var(--red)", values: X.share.deals }], { d: 1, h: 240, nolab: true }) +
-      table(["", ...M], [{ cells: ["Доля в экспозиции, %", ...X.share.expo.map(v => nf(v))] }, { cells: ["Доля в сделках, %", ...X.share.deals.map((v, i) => ({ v: nf(v), c: v == null || X.share.expo[i] == null ? "" : v >= X.share.expo[i] + 1 ? "up" : v <= X.share.expo[i] - 1 ? "dn" : "" }))] }]),
-      "Если доля в сделках выше доли в экспозиции, проект продаётся быстрее рынка локации: зелёным – выше на 1 п.п. и больше, красным – ниже. Ноябрь по сделкам предварительный.");
-  } else h += card("3. Доля в экспозиции и в сделках", `<div class="note">У проекта «${esc(our)}» пока нет истории экспозиции и сделок – блок появится со следующего месяца.</div>`);
-
-  // 4. позиционирование
-  const P4 = X.pos;
-  h += card(`4. ${esc(our)} против конкурентов по комнатности (экспозиция 30.11)`, table(["Комнаты", "Наших<br>лотов", "Наша цена м²,<br>тыс. ₽", "Конкуренты,<br>тыс. ₽/м²", "Разница", "Диапазон конкурентов<br>(проекты от 5 лотов)", "Место по цене<br>(1 – дешевле всех)", "Наша площадь /<br>конкуренты, м²", "Наш бюджет /<br>конкуренты, млн ₽", "Сделки сен–ноя: наша /<br>конкуренты, тыс. ₽/м²"],
-    P4.map(r => { const d = pc(r.op, r.cp); return { cls: r.room === "Всего" ? "tot" : "", cells: [r.room, r.on || "—", nf(r.op), nf(r.cp), { v: sg(d), c: cls(d) }, r.cmin != null ? `<span title="${esc(r.cmin_p)}">${nf(r.cmin)}</span> – <span title="${esc(r.cmax_p)}">${nf(r.cmax)}</span>` : "—", r.rank ? `${r.rank} из ${r.nproj}` : "—", `${nf(r.oa)} / ${nf(r.ca)}`, `${nf(r.ob, 2)} / ${nf(r.cb, 2)}`, `${nf(r.odp)} / ${nf(r.cdp)}`] }; })),
-    "Цены – средневзвешенные (Σ стоимость ÷ Σ площадь). Место по цене – среди проектов локации, где по этой комнатности не меньше 5 лотов. Сделки – при 3 и более сделках в группе.");
-
-  // 5. баланс экспозиции
-  h += card("5. Баланс экспозиции за ноябрь по проектам, шт.", table(["Проект", "Октябрь", "Ушло: продано", "Ушло: без сделки", "Пришло: новые", "Пришло: вернулись", "Ноябрь", "Новые корпуса"],
-    X.balance.map(b => ({ cls: ourCls(b.p), cells: [esc(b.p), n0(b.prev), b.sold ? "–" + b.sold : "0", b.off ? "–" + b.off : "0", { v: b.new ? "+" + b.new : "0", c: b.new >= 10 ? "hl-up" : "" }, b.back ? "+" + b.back : "0", n0(b.cur), esc(b.newk.map(x => /^\d+$/.test(x) ? "корп. " + x : x).join(", "))] }))),
-    "Лоты сопоставлены между срезами 31.10 и 30.11 (корпус, секция, этаж, номер). «Продано» – по лоту есть сделка в выгрузке; «без сделки» – снят с продажи, переименован или сделка ещё не зарегистрирована. «Вернулись» – лот был в более ранних срезах. Выделено: от 10 новых лотов.");
-
-  // 6. срок экспозиции
-  h += card("6. Как давно лоты в продаже и сколько продаются", table(["Проект", "Лотов<br>30.11", "Медиана дней<br>в продаже", "Дольше<br>180 дн.", "Дольше<br>365 дн.", "Сделок<br>сен–ноя", "Медиана дней<br>до сделки", "Охват<br>сделок"],
-    X.age.map(r => ({ cls: r.p === "Всего" ? "tot" : ourCls(r.p), cells: [esc(r.p), n0(r.n), r.med == null ? "—" : nf(r.med, 0), { v: pp(r.s180), c: "" }, { v: pp(r.s365), c: r.s365 >= 30 && r.n >= 20 ? "hl-dn" : "" }, r.dn || "—", { v: r.dmed == null ? "—" : nf(r.dmed, 0), c: r.dmed != null && r.dn >= 5 ? hlv(r.dmed, 45, 240) : "" }, r.dn ? pp(r.cov) : "—"] }))),
-    "Дни в продаже – от «Даты появления в продаже» (Объектив) до 30.11. Дни до сделки – от появления лота до даты договора; считаются только по лотам, которые попадали в месячные срезы (охват – их доля среди сделок), лоты, проданные быстрее месяца, сюда не попадают. <span class=\"sw\" style=\"background:var(--hlDn)\"></span>от 30% лотов старше года или от 240 дней до сделки, <span class=\"sw\" style=\"background:var(--hlUp)\"></span>до 45 дней до сделки.");
-
-  // 7. переоценка
-  h += card("7. Переоценка прайса: те же лоты, октябрь → ноябрь", table(["Проект", "Сравнимых<br>лотов", "Подорожали,<br>% лотов", "Рост<br>(медиана)", "Подешевели,<br>% лотов", "Снижение<br>(медиана)", "Итог<br>переоценки"],
-    X.reprice.map(r => ({ cls: ourCls(r.p), cells: [esc(r.p), n0(r.com), pp(r.up), r.up_med == null ? "—" : sg(r.up_med), pp(r.dn), r.dn_med == null ? "—" : sg(r.dn_med), { v: sg(r.pe), c: (r.pe >= 1 ? "up hl-up" : r.pe <= -1 ? "dn hl-dn" : cls(r.pe)) }] }))),
-    "Только лоты, которые есть в обоих срезах; изменение цены м² от 0,1%. Итог – изменение суммарной стоимости этих лотов. Выделено: от ±1%.");
-
-  // 8. цена сделки к цене предложения
-  if (X.trade.length) h += card("8. Цена сделки к цене предложения (сен–ноя)", table(["Проект", "Сделок", "Медиана", "Среднее", "По цене прайса", "Ниже на 3%+", "Ниже на 10%+"],
-    X.trade.map(r => ({ cls: r.p === "Всего" ? "tot" : ourCls(r.p), cells: [esc(r.p), r.n, { v: sg(r.med), c: r.med <= -3 ? "dn hl-dn" : cls(r.med) }, sg(r.mean), pp(r.s0), pp(r.s3), { v: pp(r.s10), c: r.s10 >= 20 && r.n >= 5 ? "hl-dn" : "" }] }))),
-    "«Дельта цена, %» Объектива: сумма сделки по ЕГРН к последней цене предложения лота (минус – сделка дешевле прайса: скидки, торг). Для наших проектов – тоже по Объективу. Выделено: медиана от –3%, от 20% сделок дешевле прайса на 10% и больше.");
-
-  // 9. цена и срок ввода
-  if (X.vvod.length) h += card("9. Цена м² и плановый срок ввода по корпусам (экспозиция 30.11)", legend([["var(--red)", our], ["var(--blue)", "Конкуренты"]]) + scatterVvod(X.vvod),
-    "Точка – корпус/очередь с 5 и более лотами, размер – число лотов. Наведите на точку – проект, корпус, срок ввода, готовность. Срок ввода – «Планируемая дата ввода» Объектива." + (k === "pulman" ? " Пульмана нет: в его прайсе нет срока ввода." : ""));
-
-  // 10. ДКП
-  const K = X.dkp;
-  h += card("10. Сделки ДКП (готовое жильё) в общем числе сделок", table(["", ...M], [
-    { cells: ["Сделок всего", ...K.months.map(m => m.n)] }, { cells: ["в т. ч. ДКП", ...K.months.map(m => m.dkp)] }, { cls: "tot", cells: ["Доля ДКП", ...K.months.map(m => pp(m.share))] }]) +
-    (K.projects.length ? `<h3 style="font-size:14px;margin-top:16px">ДКП по проектам, сентябрь–ноябрь</h3>` + table(["Проект", "ДКП", "ДДУ", "Цена м² ДКП,<br>тыс. ₽", "Цена м² ДДУ,<br>тыс. ₽"],
-      K.projects.map(r => ({ cls: ourCls(r.p), cells: [esc(r.p), r.n, r.ddu, nf(r.price), nf(r.price_ddu)] }))) : ""),
-    "ДКП – продажи в сданных домах (тип договора в ЕГРН). Наши проекты – по CRM, там только ДДУ.");
-
-  // 11. условия продаж и сделки
-  if (X.cond && X.cond.length) h += card("11. Условия продаж в ноябре и сделки", table(["Проект", "Скидки", "Ипотека", "Рассрочка", "Бонусы", "Макс. скидка<br>на квартиры", "Сделки<br>окт", "Сделки<br>ноя*", "Изм."],
-    X.cond.map(r => { const d = r.n1 - r.n0; return { cls: ourCls(r.p), cells: [esc(r.p), r.sk || "—", r.ip || "—", r.ra || "—", r.bo || "—", r.mx == null ? "—" : { v: nf(r.mx, r.mx % 1 ? 1 : 0) + "%", t: r.mx_src || "" }, r.n0, r.n1, { v: sgi(d), c: cls(d) }] }; })),
-    "Число условий, действовавших в ноябре, по типам – Power BI BAZA («Действующие акции»). Макс. скидка – наибольший % в текстах скидок на квартиры (без паркинга, кладовых, маткапитала и % ПВ); наведите – текст условия. * ноябрь предварительно. Пустые строки – по проекту в Power BI нет условий за ноябрь.");
   return h;
 }
 
@@ -1026,7 +925,6 @@ function pageLoc(k) {
   h += dealsPrivedHtml(k);
   h += condSection(k);
   h += avSection(k);
-  h += extraSection(k);
   return h;
 }
 function pageSum() {
