@@ -15,6 +15,8 @@ const OCT = {
 };
 // «Конкуренты. Общая информация» – из отчёта за ноябрь 2026 (site/nov)
 const NOVCOMP = { alisa: [12], md: [43], dnk: [75], pulman: [] };
+// архивная копия отчёта: site/archive/<ГГГГ-ММ>/ (tools/archive.py)
+const ARCH_M = location.pathname.match(/\/archive\/(\d{4}-\d{2})\/(?:index\.html)?$/), ROOT = ARCH_M ? "../../" : "./";
 const TABS = [["sum", "Основные выводы"], ["alisa", "Алиса"], ["md", "Милый дом"], ["dnk", "ДНК"], ["pulman", "Пульман"], ["ekb", "Екатеринбург (окт.)"], ["meth", "Методика"]];
 const ROOMS = ["Студия", "1-комн", "2-комн", "3-комн", "4-комн+"];
 
@@ -300,7 +302,7 @@ function condSection(k) {
     const pj = [...new Set(rows.map(x => x.p))].sort((a, b) => a.localeCompare(b, "ru")), nn = rows.filter(isNew).length;
     let body = "";
     pj.forEach(p => rows.filter(x => x.p === p).sort((a, b) => (a.s || "").localeCompare(b.s || "")).forEach((x, i) => {
-      body += `<tr class="${isNew(x) ? "c-new" : ""}${i === 0 ? " c-first" : ""}"><td class="cp${p === our ? " our" : ""}">${i === 0 ? esc(p) : ""}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${ctext(x.d)}</td></tr>`;
+      body += `<tr class="${isNew(x) ? "c-new" : ""}${i === 0 ? " c-first" : ""}"><td class="cp${p === our ? " our" : ""}">${i === 0 ? pjl(k, p) : ""}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${ctext(x.d)}</td></tr>`;
     }));
     h += card(`Действующие акции: ${title.toLowerCase()} <span class="note" style="font-weight:400">· ${rows.length}${nn ? "; новых – " + nn : ""}</span>`,
       `<div class="tw"><table class="cond"><thead><tr><th>Проект</th><th>Дата начала</th><th>Дата окончания</th><th>Описание</th></tr></thead><tbody>${body}</tbody></table></div>`);
@@ -319,7 +321,7 @@ function avSection(k) {
     let v;
     if (r.st === "na") v = "Не работают с АН"; // нет в тарифной карте Нмаркет.ПРО
     else v = lines(r.v, r.st === "changed" ? "ch" : "") + (r.st === "changed" && r.prev ? was(r.prev) : "");
-    return `<tr><td class="ap${r.our ? " our" : ""}">${esc(r.p)}</td><td class="ad">${esc(r.dev || "")}</td>${arr(r)}<td class="av">${v}</td></tr>`;
+    return `<tr><td class="ap${r.our ? " our" : ""}">${pjl(k, r.p)}</td><td class="ad">${esc(r.dev || "")}</td>${arr(r)}<td class="av">${v}</td></tr>`;
   }).join("");
   const nch = R.filter(r => r.st === "changed").length, cmp = R.some(r => r.st === "same" || r.st === "changed");
   let h = `<h2>Агентское вознаграждение</h2><div class="asof">Тарифная карта Нмаркет.ПРО на ${A.date}, только квартиры; условия по коммерции, паркингу и кладовым не показаны.` +
@@ -448,17 +450,70 @@ function mapPts(k) {
     return p;
   });
 }
+// цвет точек карты: класс (по умолчанию) или выбранный показатель
+const MAPMODES = [["cls", "Класс"], ["price", "Цена м²"], ["dprice", "Изменение цены за месяц"], ["deals", "Сделки за ноябрь"]];
+const MAPMODE = {};
+const SEQ = ["#dbe5f4", "#a9c0e3", "#6a93d0", "#2a5ea8", "#163868"], NODATA = "#c4cad4";
+const DIV = [[-Infinity, -2, "#c8202f", "снижение от 2%"], [-2, -0.5, "#ec9aa0", "снижение 0,5–2%"], [-0.5, 0.5, "#b8bfcc", "без изменений (±0,5%)"], [0.5, 2, "#8fcb9f", "рост 0,5–2%"], [2, Infinity, "#2f8a4b", "рост от 2%"]];
+const inkOn = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#14213d" : "#fff"; };
+function mapVals(k) {
+  const L = D.locs[k], E = {};
+  L.expo.projects.forEach(x => E[x.p] = x);
+  return p => ({ price: p.price, dprice: E[p.p] ? E[p.p].dprice : null, deals: L.deals.pm[p.p] ? L.deals.pm[p.p][CUR] : (L.hist_our || p.p !== L.our ? 0 : null) });
+}
+function mapScale(k, mode) {
+  const V = mapVals(k), pts = mapPts(k);
+  if (mode === "price") {
+    const vs = pts.map(p => V(p).price).filter(v => v != null).sort((a, b) => a - b), q = f => vs[Math.min(vs.length - 1, Math.floor(f * vs.length))];
+    const th = [q(0.2), q(0.4), q(0.6), q(0.8)];
+    const bin = v => th.filter(t => v >= t).length;
+    const rng = [`до ${nf(th[0], 0)}`, `${nf(th[0], 0)}–${nf(th[1], 0)}`, `${nf(th[1], 0)}–${nf(th[2], 0)}`, `${nf(th[2], 0)}–${nf(th[3], 0)}`, `от ${nf(th[3], 0)}`];
+    return { color: p => V(p).price == null ? NODATA : SEQ[bin(V(p).price)], val: p => V(p).price == null ? "нет лотов" : nf(V(p).price) + " тыс. ₽/м²",
+      leg: "Цена м² экспозиции 30.11, тыс. ₽ (5 равных групп проектов): " + SEQ.map((c, i) => `<span><i style="background:${c}"></i>${rng[i]}</span>`).join("") };
+  }
+  if (mode === "dprice") return { color: p => { const v = V(p).dprice; return v == null ? NODATA : DIV.find(d => v > d[0] && v <= d[1] || (d[0] === -Infinity && v <= d[1]))[2]; },
+    val: p => V(p).dprice == null ? "нет сравнения" : "МкМ " + sg(V(p).dprice),
+    leg: "Изменение средневзвешенной цены м² экспозиции, ноябрь к октябрю: " + DIV.map(d => `<span><i style="background:${d[2]}"></i>${d[3]}</span>`).join("") + `<span><i style="background:${NODATA}"></i>нет сравнения</span>` };
+  if (mode === "deals") {
+    const B = [[0, 0, "0"], [1, 4, "1–4"], [5, 9, "5–9"], [10, 19, "10–19"], [20, Infinity, "от 20"]];
+    const bi = v => B.findIndex(b => v >= b[0] && v <= b[1]);
+    return { color: p => V(p).deals == null ? NODATA : SEQ[bi(V(p).deals)], val: p => V(p).deals == null ? "нет данных" : V(p).deals + " " + plural(V(p).deals, "сделка", "сделки", "сделок"),
+      leg: "Сделки за ноябрь 2026 (предварительно), шт.: " + B.map((b, i) => `<span><i style="background:${SEQ[i]}"></i>${b[2]}</span>`).join("") };
+  }
+  return { color: p => MAPCSS[p.col], val: null, leg: [["red", "наш проект"], ["blue", "комфорт / стандарт"], ["orange", "бизнес"]].map(([c, t]) => `<span><i style="background:${MAPCSS[c]}"></i>${t}</span>`).join("") };
+}
+function applyMapMode(k) {
+  const mode = MAPMODE[k] || "cls", S = mapScale(k, mode), box = document.getElementById("mapcard-" + k);
+  if (!box) return;
+  box.querySelectorAll("[data-mapmode]").forEach(b => b.classList.toggle("on", b.dataset.mapmode.split("|")[1] === mode));
+  const leg = box.querySelector(".mapleg"); if (leg) leg.innerHTML = S.leg;
+  const pts = mapPts(k), byP = {};
+  pts.forEach(p => byP[p.p] = p);
+  box.querySelectorAll("li[data-p]").forEach(li => {
+    const p = byP[li.dataset.p]; if (!p) return;
+    const c = S.color(p), mk = li.querySelector(".mk"), st = li.querySelector(".st");
+    mk.style.background = c; mk.style.color = mode === "cls" ? "#fff" : inkOn(c);
+    st.textContent = S.val ? S.val(p) : st.dataset.base;
+  });
+  const M_ = MAPS[k];
+  if (M_) pts.forEach(p => {
+    const pm = M_.marks[p.p]; if (!pm) return;
+    if (mode === "cls") { pm.options.unset("iconColor"); pm.options.set("preset", p.our ? "islands#redHomeCircleIcon" : `islands#${p.col}CircleIcon`); }
+    else { pm.options.set("preset", p.our ? "islands#homeCircleIcon" : "islands#circleIcon"); pm.options.set("iconColor", S.color(p)); }
+  });
+}
 function mapCard(k) {
   const pts = mapPts(k), miss = pts.filter(p => p.lat == null);
-  const li = p => `<li class="${p.our ? "our" : ""}${p.lat == null ? " off" : ""}" ${p.lat != null ? `data-map-go="${k}|${esc(p.p)}" title="Показать на карте"` : ""}>` +
+  const li = p => `<li data-p="${esc(p.p)}" class="${p.our ? "our" : ""}${p.lat == null ? " off" : ""}" ${p.lat != null ? `data-map-go="${k}|${esc(p.p)}" title="Показать на карте"` : ""}>` +
     `<span class="mk" style="background:${MAPCSS[p.col]}">${p.our ? "★" : p.num}</span><span class="nm">${esc(p.p)}${p.cls ? ` <i>${esc(p.cls)}</i>` : ""}${p.approx ? ` <i title="Точка по улице из адреса в Объективе">≈ приблизительно</i>` : ""}</span>` +
-    `<span class="st">${p.n ? n0(p.n) + " лот. · " + nf(p.price) : "—"}</span></li>`;
-  return card("Конкуренты на карте",
+    `<span class="st" data-base="${p.n ? n0(p.n) + " лот. · " + nf(p.price) : "—"}">${p.n ? n0(p.n) + " лот. · " + nf(p.price) : "—"}</span>${pjl(k, p.p, "↗")}</li>`;
+  return `<div id="mapcard-${k}">` + card("Конкуренты на карте",
+    `<div class="mapmode">Цвет точек: ${MAPMODES.map(([m, t]) => `<button data-mapmode="${k}|${m}"${(MAPMODE[k] || "cls") === m ? ' class="on"' : ""}>${t}</button>`).join("")}</div>` +
     `<div class="mapbox"><div class="mapw" id="map-${k}" data-k="${k}"><div class="note" style="padding:16px">Загрузка карты…</div></div>` +
     `<div class="maplist"><button class="mapall" data-map-go="${k}|">Показать все проекты</button><ol>${pts.map(li).join("")}</ol>` +
-    `<div class="legend" style="margin-top:8px">${[["red", "наш проект"], ["blue", "комфорт / стандарт"], ["orange", "бизнес"]].map(([c, t]) => `<span><i style="background:${MAPCSS[c]}"></i>${t}</span>`).join("")}</div></div></div>`,
-    "Карта – Яндекс.Карты. Точки ЖК – по карточкам жилых комплексов в Яндекс.Картах (Университи – по карточке застройщика у площадки, Пульман – по схеме BAZA). В списке – экспозиция на 30.11.2026: лотов · средневзвешенная цена м², тыс. ₽; класс – по Объективу. Нажмите на проект в списке или на метку, чтобы увидеть данные." +
-    (miss.length ? ` Нет на карте (точка не определена): ${miss.map(p => esc(p.p)).join(", ")}.` : ""));
+    `<div class="legend mapleg" style="margin-top:8px"></div></div></div>`,
+    "Карта – Яндекс.Карты. Точки ЖК – по карточкам жилых комплексов в Яндекс.Картах (Университи – по карточке застройщика у площадки, Пульман – по схеме BAZA). В списке – экспозиция на 30.11.2026: лотов · средневзвешенная цена м², тыс. ₽ (или выбранный показатель); класс – по Объективу. Нажмите на проект в списке или на метку, чтобы увидеть данные; ↗ – карточка проекта." +
+    (miss.length ? ` Нет на карте (точка не определена): ${miss.map(p => esc(p.p)).join(", ")}.` : "")) + `</div>`;
 }
 let ymapsP = null;
 function loadYmaps() {
@@ -473,14 +528,19 @@ const MAPS = {};
 function initMaps() {
   document.querySelectorAll(".mapw[id^=map-]").forEach(el => {
     const k = el.dataset.k;
+    applyMapMode(k);
     loadYmaps().then(() => {
       el.innerHTML = "";
       const map = new ymaps.Map(el, { center: [56.83, 60.62], zoom: 13, controls: ["zoomControl", "fullscreenControl", "typeSelector"] }, { suppressMapOpenBlock: true });
       map.behaviors.disable("scrollZoom");
       const marks = {};
+      const V = mapVals(k);
       mapPts(k).filter(p => p.lat != null).forEach(p => {
+        const v = V(p);
         const body = `<b>${esc(p.p)}</b>${p.our ? " – наш проект" : ""}<br>${p.cls ? "Класс: " + esc(p.cls) + "<br>" : ""}` +
-          (p.n ? `Экспозиция на 30.11.2026: ${n0(p.n)} лот.<br>Средневзвешенная цена м²: ${nf(p.price)} тыс. ₽` : "Нет лотов в экспозиции") + (p.approx ? "<br><i>Точка приблизительная (по улице)</i>" : "");
+          (p.n ? `Экспозиция на 30.11.2026: ${n0(p.n)} лот.<br>Средневзвешенная цена м²: ${nf(p.price)} тыс. ₽` + (v.dprice != null ? ` (МкМ ${sg(v.dprice)})` : "") : "Нет лотов в экспозиции") +
+          (v.deals != null ? `<br>Сделки за ноябрь*: ${v.deals}` : "") + (p.approx ? "<br><i>Точка приблизительная (по улице)</i>" : "") +
+          `<br>${pjl(k, p.p, "Открыть карточку проекта →")}`;
         const pm = new ymaps.Placemark([p.lat, p.lon], { iconContent: p.our ? "" : String(p.num), iconCaption: p.our ? p.p : "", hintContent: p.p, balloonContent: body },
           { preset: p.our ? "islands#redHomeCircleIcon" : `islands#${p.col}CircleIcon`, zIndex: p.our ? 1000 : 100 });
         map.geoObjects.add(pm); marks[p.p] = pm;
@@ -488,6 +548,7 @@ function initMaps() {
       const fit = () => map.setBounds(map.geoObjects.getBounds(), { checkZoomRange: true, zoomMargin: 36 });
       fit();
       MAPS[k] = { map, marks, fit };
+      applyMapMode(k);
     }).catch(() => { el.innerHTML = '<div class="note" style="padding:16px">Не удалось загрузить Яндекс.Карты.</div>'; });
   });
 }
@@ -504,12 +565,78 @@ document.addEventListener("click", e => {
     }
     return;
   }
+  const mm = e.target.closest("[data-mapmode]");
+  if (mm) { const [k, m] = mm.dataset.mapmode.split("|"); MAPMODE[k] = m; applyMapMode(k); return; }
   const b = e.target.closest("[data-map-go]"); if (!b) return;
   const [k, p] = b.dataset.mapGo.split("|"), M_ = MAPS[k]; if (!M_) return;
   if (p && M_.marks[p]) { M_.map.setCenter(M_.marks[p].geometry.getCoordinates(), 16, { duration: 300 }).then(() => M_.marks[p].balloon.open()); }
   else { M_.map.balloon.close(); M_.fit(); }
   b.closest(".mapbox").querySelectorAll("li").forEach(l => l.classList.toggle("sel", !!p && l.dataset.mapGo === b.dataset.mapGo));
 });
+// ---------- карточка проекта (по клику на название проекта) ----------
+const pjl = (k, p, txt) => `<a class="pj" data-proj="${k}|${esc(p)}" title="Открыть карточку проекта">${txt ?? esc(p)}</a>`;
+function projCard(k, p) {
+  const L = D.locs[k], DL = L.deals, X = L.expo.projects.find(x => x.p === p), mp = L.map.find(m => m.p === p);
+  const pm = DL.pm[p], pmp = DL.pmp && DL.pmp[p], nv = DL.nov.find(x => x.p === p), our = p === L.our, H = X && X.hist;
+  const tags = [our ? "наш проект" : "", mp && mp.cls, X && X.fin && X.fin !== "—" ? "отделка: " + X.fin.toLowerCase() : "", "локация: " + L.name].filter(Boolean);
+  let h = `<div class="pm-head"><h2${our ? ' class="our"' : ""}>${esc(p)}</h2><div class="pm-tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>`;
+  const dpr = pmp ? pc(pmp[CUR], pmp[PREV]) : null;
+  h += `<div class="kpis">` +
+    kpi("Экспозиция", "на 30.11.2026", X ? n0(X.n) + " шт." : "—", X && X.n_prev != null ? `МкМ ${X.n === X.n_prev ? "0" : sgi(X.n - X.n_prev)} шт. (окт. – ${n0(X.n_prev)})` : "", our) +
+    kpi("Цена м² экспозиции", "ноя 26, тыс. ₽", X && X.price ? nf(X.price) : "—", X && X.dprice != null ? "МкМ " + sg(X.dprice) : "", our) +
+    kpi("Сделки", "ноя 26*", pm ? pm[CUR] + " шт." : "—", pm ? `окт. – ${pm[PREV]} шт.` : "данных о сделках нет", our) +
+    kpi("Цена м² сделок", "ноя 26*, тыс. ₽", pmp && pmp[CUR] != null ? nf(pmp[CUR]) : "—", dpr != null ? "МкМ " + sg(dpr) : "", our) + `</div>`;
+  const has = a => a && a.some(v => v != null && v !== 0);
+  const ch = [];
+  if (H && has(H.n)) ch.push(card("Экспозиция по месяцам, шт.", vbar({ labels: M, values: H.n.map(v => v || null), w: 600, h: 210 })));
+  if (H && has(H.price)) ch.push(card("Цена м² экспозиции, тыс. ₽", line(M, [{ name: "Цена", color: "var(--blue)", values: H.price }], { w: 600, h: 210, d: 1, unit: "тыс. ₽/м²" })));
+  if (has(pm)) ch.push(card("Сделки по месяцам, шт.", vbar({ labels: M, values: pm.map(v => v || null), w: 600, h: 210, color: i => i === CUR ? "var(--blue2)" : "var(--blue)" })));
+  if (has(pmp)) ch.push(card("Цена м² сделок, тыс. ₽", line(M, [{ name: "Цена", color: our ? "var(--red)" : "var(--blue)", values: pmp }], { w: 600, h: 210, d: 1, unit: "тыс. руб./кв. м" })));
+  if (ch.length) h += `<div class="grid2">${ch.join("")}</div>`;
+  if (X && X.why) { const w = whyText(X.why); if (w) h += `<div class="pm-note"><b>Почему изменилась цена экспозиции за ноябрь:</b> ${w}.</div>`; }
+  const rr = ROOMS.filter(r => (X && X.rooms[r]) || (nv && nv.rooms[r] && nv.rooms[r].n));
+  if (rr.length) h += card("По комнатности: экспозиция 30.11 и сделки ноября*", table(["Комнаты", "Экспозиция, шт.", "Сделки, шт.", "Ср. площадь сделок, м²", "Цена м² сделок, тыс. ₽", "Бюджет сделок, млн ₽", "Ипотека"],
+    rr.map(r => { const d = nv && nv.rooms[r] || {}; return { cells: [r, X ? X.rooms[r] || "—" : "—", d.n || "—", d.n ? nf(d.area) : "—", d.n ? nf(d.price) : "—", d.n ? nf(d.budget, 2) : "—", d.n ? d.mort + "%" : "—"] }; })
+      .concat(nv ? [{ cls: "tot", cells: ["Всего", X ? n0(X.n) : "—", nv.n, nf(nv.area), nf(nv.price), nf(nv.budget, 2), nv.mort + "%"] }] : [])));
+  const C = window.COND && window.COND.locs[k];
+  let ci = C ? C.items.filter(x => x.p === p && x.st !== "prev") : [], cm = window.COND && window.COND.month_name;
+  if (C && !ci.length && C.items.some(x => x.p === p && x.st === "prev")) { ci = C.items.filter(x => x.p === p && x.st === "prev"); cm = window.COND.prev_name + "; за " + window.COND.f.cur + " в Power BI пока нет"; }  // новый месяц ещё не заполнен
+  if (C) h += card(`Условия продаж (${cm.toLowerCase()}, Power BI)`, ci.length ? `<div class="tw"><table class="cond"><thead><tr><th>Тип</th><th>Начало</th><th>Окончание</th><th>Описание</th></tr></thead><tbody>` +
+    ci.sort((a, b) => a.t.localeCompare(b.t, "ru") || (a.s || "").localeCompare(b.s || "")).map(x => `<tr><td>${esc(x.t)}</td><td>${cdate(x.s)}</td><td>${cdate(x.f)}</td><td class="cd">${ctext(x.d)}</td></tr>`).join("") + `</tbody></table></div>` :
+    `<div class="note">В Power BI нет действующих условий по проекту.</div>`);
+  const A = window.AV && window.AV.locs[k] && window.AV.locs[k].find(r => r.p === p);
+  if (A) h += card("Агентское вознаграждение (Нмаркет.ПРО)", A.st === "na" ? `<div>Не работают с АН</div>` :
+    `<div class="pm-av">${A.v.map(l => `<div${/^\(.*\)$/.test(l) ? ' class="note"' : ""}>${esc(l)}</div>`).join("")}</div>` + (A.st === "changed" && A.prev ? `<div class="note" style="margin-top:6px">ранее: ${esc(A.prev.join("; "))}</div>` : "") + (A.dev ? `<div class="note">Застройщик: ${esc(A.dev)}</div>` : ""));
+  if (mp && mp.lat != null) h += card("На карте", `<div class="pm-map" id="pm-map"></div>`, mp.approx ? "Точка приблизительная (по улице из адреса в Объективе)." : "");
+  return h + `<div class="note" style="margin:6px 2px 0">* ноябрь по сделкам – предварительно. Экспозиция – срезы Объектива на конец месяца${k === "dnk" ? "; сделки ДНК – " + (DNK_SM ? "со" : "без") + " сделок «Свободы Мысли»" : ""}.</div>`;
+}
+function openProj(k, p) {
+  closeProj();
+  const el = document.createElement("div");
+  el.id = "pmodal";
+  el.innerHTML = `<div class="pm-bg" data-pm-close></div><div class="pm-box" role="dialog" aria-modal="true" aria-label="${esc(p)}"><button class="pm-x" data-pm-close aria-label="Закрыть">×</button>${projCard(k, p)}</div>`;
+  document.body.appendChild(el);
+  document.body.classList.add("noscroll");
+  el.querySelector(".pm-x").focus();
+  const L = D.locs[k], mp = L.map.find(m => m.p === p), box = document.getElementById("pm-map");
+  if (box && mp) loadYmaps().then(() => {
+    if (!document.getElementById("pm-map")) return;
+    const map = new ymaps.Map(box, { center: [mp.lat, mp.lon], zoom: 15, controls: ["zoomControl"] }, { suppressMapOpenBlock: true });
+    map.behaviors.disable("scrollZoom");
+    mapPts(k).filter(q => q.lat != null && q.p !== p).forEach(q => map.geoObjects.add(new ymaps.Placemark([q.lat, q.lon], { hintContent: q.p }, { preset: "islands#grayCircleDotIcon" })));
+    map.geoObjects.add(new ymaps.Placemark([mp.lat, mp.lon], { iconCaption: p, hintContent: p }, { preset: mp.our ? "islands#redHomeCircleIcon" : "islands#blueDotIcon", zIndex: 1000 }));
+  }).catch(() => { box.innerHTML = '<div class="note" style="padding:12px">Не удалось загрузить Яндекс.Карты.</div>'; });
+}
+function closeProj() { const el = document.getElementById("pmodal"); if (el) el.remove(); document.body.classList.remove("noscroll"); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeProj(); });
+document.addEventListener("click", e => {
+  if (e.target.closest("[data-pm-close]")) { closeProj(); return; }
+  const a = e.target.closest("[data-proj]");
+  if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  const i = a.dataset.proj.indexOf("|");
+  openProj(a.dataset.proj.slice(0, i), a.dataset.proj.slice(i + 1));
+}, true);
 // ---------- приведённые цены экспозиции ----------
 const pf = (x, d = 1) => nf(100 * x, d) + "%";
 const sg0 = x => Math.round(x) === 0 ? "0%" : sg(Math.round(x), 0); // отклонение в целых %
@@ -817,11 +944,12 @@ function pageLoc(k) {
   // выделяются изменения экспозиции более чем на 10 шт.
   const PN = P.reduce((a, p) => a + p.n, 0), PNP = P.reduce((a, p) => a + (p.n_prev || 0), 0), PNC = P.reduce((a, p) => a + (p.n_prev == null ? 0 : p.n), 0), NOPREV = P.filter(p => p.n_prev == null).map(p => p.p);
   h += `<h2>Экспозиция по проектам</h2><div class="asof">На 30.11.2026</div>`;
+  h += `<div class="pjchips"><span>Карточки проектов:</span>${L.map.map(m => pjl(k, m.p)).join("")}</div>`;
   h += `<div class="grid2">` + card("Экспозиция по проектам, шт.", hbar(P.map(p => ({ label: p.p, value: p.n, our: p.our, note: nf(p.share) + "%" })), { d: 0, w: 600, lw: 230 })) +
     card("Изменение за месяц", table(["Проект", "Ноябрь", "Октябрь", "Изм.", "Изм., %"],
       P.map(p => {
         const d = p.n_prev == null ? null : p.n - p.n_prev, hl = d != null && Math.abs(d) > 10 ? (d > 0 ? " hl-up" : " hl-dn") : "", t = hl ? `Изменение более чем на 10 шт.: октябрь ${n0(p.n_prev)} → ноябрь ${n0(p.n)} (${sgi(d)} шт., ${sg(pc(p.n, p.n_prev))})` : "";
-        return { cls: p.our ? "our" : "", cells: [esc(p.p), n0(p.n), p.n_prev == null ? "—" : n0(p.n_prev), d == null ? "—" : { v: d === 0 ? "0" : sgi(d), c: cls(d) + hl, t }, { v: sg(pc(p.n, p.n_prev)), c: cls(pc(p.n, p.n_prev)) + hl, t }] };
+        return { cls: p.our ? "our" : "", cells: [pjl(k, p.p), n0(p.n), p.n_prev == null ? "—" : n0(p.n_prev), d == null ? "—" : { v: d === 0 ? "0" : sgi(d), c: cls(d) + hl, t }, { v: sg(pc(p.n, p.n_prev)), c: cls(pc(p.n, p.n_prev)) + hl, t }] };
       }).concat([{ cls: "tot", cells: ["Всего", n0(PN), n0(PNP), { v: sgi(PNC - PNP), c: cls(PNC - PNP) }, { v: sg(pc(PNC, PNP)), c: cls(pc(PNC, PNP)) }] }])),
       `Выделены проекты, где экспозиция изменилась более чем на 10 шт.: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение.` + (NOPREV.length ? ` Изменение «Всего» – без проектов, по которым нет данных за октябрь (${NOPREV.map(esc).join(", ")}).` : "")) + `</div>`;
   h += card("Экспозиция по проектам и комнатности, шт.", table(["Проект", ...ROOMS, "Всего"], P.map(p => ({ cls: p.our ? "our" : "", cells: [esc(p.p), ...ROOMS.map(r => p.rooms[r] || ""), n0(p.n)] }))));
@@ -859,7 +987,7 @@ function pageLoc(k) {
     return hit ? { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${xp} → ${M[CUR]}: ${x} (${sgi(d)} сделок${r != null ? ", " + sg(r, 0) : ""})` } : txt;
   };
   h += card("Сделки по проектам, шт.", table(["Проект", ...M.map((m, i) => i === CUR ? m + "*" : m)],
-    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [esc(p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? pmCell(x || 0, v[PREV] || 0, false) : "") : (x || ""))] }))
+    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [pjl(k, p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? pmCell(x || 0, v[PREV] || 0, false) : "") : (x || ""))] }))
       .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? pmCell(s.n, DS[PREV].n, true) : s.n)] }])),
     `* ноябрь – предварительно; в скобках – изменение к октябрю. Выделены заметные отклонения: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение – по проекту от 30% и не меньше 3 сделок, по локации от 15%.`);
   const NV = DL.nov;
@@ -992,7 +1120,7 @@ function render(keepScroll) {
   const app = document.getElementById("app");
   app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : key === "meth" ? pageMeth() : pageLoc(key);
   initMaps();
-  if (D.locs[key] && D.locs[key].prived_raw) ishLive().then(x => {
+  if (D.locs[key] && D.locs[key].prived_raw && !ARCH_M) ishLive().then(x => {  // архивная версия – без живого пересчёта по «Исх»
     const el = document.getElementById("prived-" + key);
     if (x && el) {
       const P = computePrived(key, x), open = !!el.querySelector("details.calc[open]");
@@ -1018,6 +1146,21 @@ document.getElementById("theme").onclick = () => {
   try { localStorage.setItem("theme", r.dataset.theme); } catch (e) { }
 };
 try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { }
+// архив отчётов: переключатель месяцев в шапке (site/archive/list.js – tools/archive.py)
+(function () {
+  const box = document.getElementById("arch"); if (!box) return;
+  const sc = document.createElement("script");
+  sc.src = ROOT + "archive/list.js?v=" + Date.now();
+  sc.onload = () => {
+    const A = window.ARCHIVE; if (!A) return;
+    const opts = [[ROOT, A.current_label + " – текущий", !ARCH_M]].concat(A.items.map(it => [ROOT + "archive/" + it.m + "/", it.label, ARCH_M && ARCH_M[1] === it.m]));
+    box.innerHTML = `<label>Отчёт: <select id="archsel" title="Архив отчётов: прошлые месяцы сохраняются при выпуске нового">${opts.map(([u, t, on]) => `<option value="${u}"${on ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+    if (opts.length < 2) box.querySelector("select").title = "Архив отчётов: прошлые месяцы появятся здесь после выпуска следующего отчёта";
+    box.querySelector("select").onchange = e => { location.href = e.target.value + location.hash; };
+    if (ARCH_M) document.getElementById("archbar").innerHTML = `Архивная версия отчёта. <a href="${ROOT}${location.hash}">Открыть текущий отчёт (${esc(A.current_label.toLowerCase())}) →</a>`;
+  };
+  document.head.appendChild(sc);
+})();
 render();
 window.__prived = { computePrived, parseIsh }; // для проверки расчёта
 })();
