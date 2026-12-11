@@ -42,6 +42,7 @@ h3{font:700 16px Montserrat;margin:0 0 10px}
 .kpi .l{color:var(--ink2);font-size:13px}.kpi .s{color:var(--ink3);font-size:12px}
 .kpi .v{font:700 26px Montserrat;margin-top:4px}.kpi .v.our{color:var(--red)}
 .kpi .d{font-size:13px;color:var(--ink2)}
+.kpi .kd{margin-top:2px;font-size:14px;color:var(--ink)}.kpi .kd b{font:700 16px Montserrat;white-space:nowrap}.kpi .kd span{color:var(--ink3);font-size:12px}
 ul.concl{margin:0;padding-left:20px}ul.concl li{margin:6px 0}
 ul.why{margin-top:12px;font-size:13.5px;border-top:1px solid var(--line);padding-top:10px}ul.why li{margin:4px 0}
 .note{color:var(--ink3);font-size:13px}
@@ -78,6 +79,14 @@ table.av{font-size:13px}table.av th,table.av td{text-align:left;vertical-align:t
 table.av td.ap{font-weight:600;min-width:150px}table.av td.ap.our{color:var(--red)}table.av td.ad{min-width:120px;color:var(--ink2)}table.av td.av{min-width:320px}table.av td.ar{width:22px;padding-left:2px;padding-right:2px;text-align:center;font-size:14px;line-height:1.3}table.av td.ar.up{color:var(--up)}table.av td.ar.dn{color:var(--down)}
 table.av .ch{color:var(--red);font-weight:600}table.av .was,table.av .q,table.av .na{color:var(--ink3);font-size:12px}table.av .was{margin-top:3px}
 table.av details summary{cursor:pointer;color:var(--ink3);font-size:12px}
+table.ci{font-size:13px}table.ci th,table.ci td{text-align:left;vertical-align:top;white-space:normal;line-height:1.45}
+table.ci td.ci-p{font-weight:600;min-width:150px}table.ci tr.our td.ci-p,table.ci tr.our td.ci-p a{color:var(--red)}
+table.ci td.ci-cls{white-space:nowrap}table.ci td.ci-due{min-width:220px}table.ci td.ci-stage{min-width:170px}table.ci td.ci-fin{min-width:140px}table.ci td.ci-dev{color:var(--ink2);min-width:120px}
+table.ci tr.ci-sec td{background:var(--bg);font-weight:700;font-size:12px;letter-spacing:.04em;color:var(--ink2)}
+@media (max-width:700px){table.ci thead{display:none}table.ci,table.ci tbody{display:block}table.ci tr{display:grid;grid-template-columns:1fr 1fr;column-gap:10px;border-top:1px solid var(--line);padding:6px 0}
+table.ci td{border:0;padding:2px 6px;min-width:0!important}table.ci td.ci-p{grid-column:1/-1}table.ci tr.ci-sec td{grid-column:1/-1}
+table.ci td:not(.ci-p):not([colspan])::before{display:block;color:var(--ink3);font-size:11px;font-weight:400}
+table.ci td.ci-cls::before{content:"Класс"}table.ci td.ci-corp::before{content:"Корпуса"}table.ci td.ci-due::before{content:"Срок сдачи"}table.ci td.ci-stage::before{content:"Этап строительства"}table.ci td.ci-fin::before{content:"Отделка"}table.ci td.ci-dev::before{content:"Застройщик"}}
 @media (max-width:700px){table.av thead{display:none}table.av,table.av tbody{display:block}table.av tr{display:grid;grid-template-columns:auto 1fr auto;column-gap:8px;border-top:1px solid var(--line);padding:6px 0}
 table.av td{border:0;padding:2px 6px}table.av td.av{grid-column:1/-1;min-width:0}}
 table.cond{font-size:13px}table.cond th{text-align:left}table.cond td{vertical-align:top;text-align:left}
@@ -155,6 +164,7 @@ details.calc[open]>summary{color:var(--blue)}
 <script src="data.js"></script>
 <script src="cond.js"></script>
 <script src="av.js"></script>
+<script src="compinfo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
