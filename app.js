@@ -182,7 +182,7 @@ function projLines(S, o = {}) {  // S: [{p, our, c, v:[12], n?:[12]}]
   const step = [5, 10, 20, 25, 50].find(s => (mx - mn) / s <= 7) || 100;
   mn = Math.floor(mn / step) * step; mx = Math.ceil(mx / step) * step; if (mx === mn) mx += step;
   const cw = (W - pl - pr - 16) / (n - 1), X = i => pl + 8 + i * cw, Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb);
-  const cnt = (p, i) => p.n ? ` (${p.n[i]} ${plural(p.n[i], "сделка", "сделки", "сделок")})` : "";
+  const cnt = (p, i) => p.n ? ` (${p.n[i]} ${plural(p.n[i], "сделка", "сделки", "сделок")})` : p.lst && p.lst[i] != null && Math.abs(p.lst[i] - p.v[i]) >= 0.05 ? ` (по прайсу ${nf(p.lst[i])})` : "";
   let s = `<svg class="chart mlc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
   for (let v = mn; v <= mx + 1e-9; v += step) s += `<line class="gl" x1="${pl}" x2="${W - pr + 4}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
   M.forEach((l, i) => {
@@ -214,6 +214,24 @@ function projLines(S, o = {}) {  // S: [{p, our, c, v:[12], n?:[12]}]
   s += lines.filter(x => !x.our).map(x => x.g).join("") + lines.filter(x => x.our).map(x => x.g).join("");  // наш – поверх
   return s + "</svg>";
 }
+function projDiscHist(k, ish) {  // проект → цена м² экспозиции по месяцам с доп. скидками «Исх» (по корпусам), тыс. ₽
+  const L = D.locs[k], items = ish.lst.map(i => [i, resolveItem(i, L.projects)]).filter(x => x[1]), out = {};
+  L.expo.projects.forEach(p => {
+    const ks = p.hist && p.hist.ks;
+    if (!ks) return;
+    const dk = {};
+    Object.keys(ks).forEach(kk => {
+      const it = items.find(([, g]) => g[0] === p.p && (!g[1] || g[1].includes(kk)));
+      dk[kk] = plookup(ish.disc, it ? it[0] : p.p, p.p)[1] || 0;
+    });
+    out[p.p] = M.map((_, i) => {
+      let a = 0, c = 0;
+      Object.entries(ks).forEach(([kk, v]) => { if (v[i]) { a += v[i][0]; c += v[i][1] * (1 - dk[kk]); } });
+      return a ? Math.round(10 * c / a) / 10 : null;
+    });
+  });
+  return out;
+}
 function projLinesCard(k, kind) {
   const L = D.locs[k], C = projColors(k);
   let S, title, note;
@@ -223,9 +241,10 @@ function projLinesCard(k, kind) {
     title = "Сделки: средняя цена м² по проектам, тыс. ₽";
     note = "Средняя цена м² сделок проекта за месяц (бюджет / площадь). Месяцы без сделок – разрыв линии; цена по 1–2 сделкам случайна – число сделок в подсказке. Ноябрь – предварительно.";
   } else {
-    S = L.expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null)).map(p => ({ p: p.p, our: p.our, c: C[p.p], v: p.hist.price }));
-    title = "Экспозиция: средняя цена м² по проектам, тыс. ₽";
-    note = "Средняя цена м² экспозиции проекта на последний день месяца (взвешенная по площади)." + (k === "pulman" ? " Пульман – только ноябрь." : "");
+    const DH = projDiscHist(k, curIsh());
+    S = L.expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null)).map(p => ({ p: p.p, our: p.our, c: C[p.p], v: DH[p.p] || p.hist.price, lst: p.hist.price }));
+    title = "Экспозиция: средняя цена м² по проектам с учётом доп. скидок, тыс. ₽";
+    note = "Средняя цена м² экспозиции проекта на последний день месяца (взвешенная по площади) с учётом доп. скидок из листа «Исх» «Ежемес. отчета» – по очередям и корпусам, как в плашке «Средняя цена м²». Скидки в «Исх» – текущие, они применены к составу экспозиции каждого месяца. Цена по прайсу – в подсказке при наведении на месяц." + (k === "pulman" ? " Пульман – только ноябрь." : "");
   }
   if (!S.length) return "";
   note += " Наш проект – красный. Наведите на линию или название – значения по месяцам; клик закрепляет проекты (остальные приглушаются), повторный клик – снимает. Наведите на месяц – значения всех проектов.";
@@ -1212,7 +1231,7 @@ function pageLoc(k) {
   h += card("Экспозиция: средняя цена м² и средняя площадь", legend([["var(--blue)", "Средняя цена м², тыс. ₽ (линия)"], ["var(--blue2)", "Средняя площадь, м² (столбцы)"]]) +
     combo(M, S.map(s => s.price), S.map(s => s.area), S.map(s => s.darea)),
     "В середине столбца – изменение средней площади к предыдущему месяцу." + (k === "pulman" ? " За ноябрь – по конкурентам без Пульмана." : ""));
-  h += projLinesCard(k, "expo");
+  h += `<div id="plines-${k}">${projLinesCard(k, "expo")}</div>`;
 
   // по проектам
   const P = E.projects;
@@ -1416,6 +1435,8 @@ function render(keepScroll) {
     if (x && pd) pd.innerHTML = priceDiscCard(key, D.locs[key].expo.projects.filter(p => p.n > 0).slice().sort((a, b) => b.price - a.price));
     const pk = document.getElementById("pricekpi-" + key);
     if (x && pk) pk.innerHTML = priceKpis(key);
+    const pl = document.getElementById("plines-" + key);
+    if (x && pl) pl.innerHTML = projLinesCard(key, "expo");
     const cc = document.getElementById("concl-" + key);
     if (x && cc) cc.innerHTML = conclHtml(key);
     if (x) { applyMapMode(key); MAPBAL[key] && MAPBAL[key](); }  // цены со скидками на карте – по свежему «Исх»
@@ -1453,5 +1474,5 @@ try { const t = localStorage.getItem("theme"); if (t) document.documentElement.d
   document.head.appendChild(sc);
 })();
 render();
-window.__prived = { computePrived, parseIsh }; // для проверки расчёта
+window.__prived = { computePrived, parseIsh, projDisc, projDiscHist, curIsh }; // для проверки расчёта
 })();
