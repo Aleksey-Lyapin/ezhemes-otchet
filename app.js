@@ -165,6 +165,91 @@ function combo(labels, price, area, darea, o = {}) {
   });
   return s + "</svg>";
 }
+// средняя цена м² экспозиции по проектам (линия на проект): конкуренты – приглушённые, наш – красный; подписи справа,
+// наведение подсвечивает линию (значения по месяцам), клик закрепляет её цветом (до 6)
+const MLPIN = ["#2a5ea8", "#de8c14", "#14968a", "#7b52b9", "#7a8a1e", "#8a5a3c"];
+function projLines(k) {
+  const P = D.locs[k].expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null));
+  const W = 1000, H = 460, pt = 16, pb = 30, pl = 44, gut = 210, pr = gut, n = M.length;
+  const all = P.flatMap(p => p.hist.price).filter(v => v != null);
+  let mn = Math.min(...all), mx = Math.max(...all);
+  const step = [5, 10, 20, 25, 50].find(s => (mx - mn) / s <= 7) || 100;
+  mn = Math.floor(mn / step) * step; mx = Math.ceil(mx / step) * step; if (mx === mn) mx += step;
+  const X = i => pl + 8 + i * (W - pl - pr - 16) / (n - 1), Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb), cw = (W - pl - pr - 16) / (n - 1);
+  let s = `<svg class="chart mlc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Средняя цена м² экспозиции по проектам и месяцам">`;
+  for (let v = mn; v <= mx + 1e-9; v += step) s += `<line class="gl" x1="${pl}" x2="${W - pr + 4}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
+  M.forEach((l, i) => {
+    const rows = P.map(p => [p.p, p.hist.price[i], p.our]).filter(r => r[1] != null).sort((a, b) => b[1] - a[1]);
+    const t = `${mlab(l)}, средняя цена м², тыс. ₽\n` + rows.map(r => `${r[2] ? "● " : ""}${r[0]} – ${nf(r[1])}`).join("\n");
+    s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(l)}</text><rect data-tip="${esc(t)}" x="${X(i) - cw / 2}" y="0" width="${cw}" height="${H - pb}" fill="transparent"/>`;
+  });
+  // подписи справа у последней точки, раздвинутые по вертикали
+  const last = P.map((p, j) => { const v = p.hist.price; let i = v.length - 1; while (v[i] == null) i--; return { j, i, v: v[i], y: Y(v[i]) }; });
+  const ord = [...last].sort((a, b) => a.y - b.y), gap = 15;
+  ord.forEach((o, q) => { o.ly = Math.max(o.y, q ? ord[q - 1].ly + gap : pt); });
+  const over = ord.length ? ord[ord.length - 1].ly - (H - pb) : 0;
+  if (over > 0) for (let q = ord.length - 1; q >= 0; q--) ord[q].ly = Math.min(ord[q].ly, q === ord.length - 1 ? H - pb : ord[q + 1].ly - gap);
+  const short = t => t.length > 24 ? t.slice(0, 23).trim() + "…" : t;
+  const lines = P.map((p, j) => {
+    const v = p.hist.price, L0 = last[j];
+    let d = "", ok = false;
+    v.forEach((x, i) => { if (x == null) { ok = false; return; } d += (ok ? "L" : "M") + X(i).toFixed(1) + " " + Y(x).toFixed(1); ok = true; });
+    let g = `<g class="mlp${p.our ? " our" : ""}" data-mlp="${j}" data-tip="${esc(p.p + (p.our ? " (наш проект)" : "") + "\nНаведите – значения по месяцам, клик – закрепить")}">`;
+    g += `<path class="hit" d="${d}"/><path class="ln" d="${d}"/>`;
+    v.forEach((x, i) => { if (x != null) g += `<circle cx="${X(i).toFixed(1)}" cy="${Y(x).toFixed(1)}" r="${p.our ? 4 : 3.5}"/><text class="pv" x="${X(i).toFixed(1)}" y="${(Y(x) - 9).toFixed(1)}" text-anchor="middle">${nf(x)}</text>`; });
+    const lx = X(L0.i) + 8, ex = W - pr + 10;
+    g += `<path class="lead" d="M${lx} ${L0.y.toFixed(1)}L${ex - 4} ${L0.ly.toFixed(1)}"/><text class="lb" x="${ex}" y="${(L0.ly + 4).toFixed(1)}">${esc(short(p.p))} <tspan>${nf(L0.v)}</tspan></text>`;
+    return { our: p.our, g: g + "</g>" };
+  });
+  s += lines.filter(x => !x.our).map(x => x.g).join("") + lines.filter(x => x.our).map(x => x.g).join("");  // наш – поверх
+  return s + "</svg>";
+}
+function projLinesCard(k) {
+  const L = D.locs[k], P = L.expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null));
+  return card("Экспозиция: средняя цена м² по проектам, тыс. ₽",
+    `<div class="mlwrap" data-mlk="${k}"><div class="mlchips"><span class="mlhint">Проекты:</span>${P.map((p, j) => `<button type="button" class="mlchip${p.our ? " our" : ""}" data-mlp="${j}"><i></i>${esc(p.p)}</button>`).join("")}<button type="button" class="mlclr" hidden>Сбросить</button></div>` + projLines(k) + `</div>`,
+    "Средняя цена м² экспозиции проекта на последний день месяца (взвешенная по площади). Наш проект – красный. Наведите на линию или название – значения по месяцам; клик закрепляет проект цветом (до 6), повторный клик – снимает. Наведите на месяц – цены всех проектов." + (k === "pulman" ? " Пульман – только ноябрь." : ""));
+}
+const mlPins = w => (w.dataset.pins || "").split(",").filter(Boolean);  // слот → индекс проекта, "_" – свободный слот
+function mlSync(w) {  // закреплённые проекты → классы и цвета
+  const pins = mlPins(w);
+  w.querySelectorAll("[data-mlp]").forEach(el => {
+    const c = pins.indexOf(el.dataset.mlp);
+    el.classList.toggle("pin", c >= 0);
+    el.style.setProperty("--pc", c >= 0 ? MLPIN[c] : "");
+    if (c < 0) el.style.removeProperty("--pc");
+  });
+  const any = pins.some(x => x !== "_");
+  w.querySelector("svg").classList.toggle("haspin", any);
+  w.querySelector(".mlclr").hidden = !any;
+}
+document.addEventListener("mouseover", e => {
+  const el = e.target.closest && e.target.closest(".mlwrap [data-mlp]");
+  const w = e.target.closest && e.target.closest(".mlwrap");
+  if (!w) return;
+  const j = el ? el.dataset.mlp : null;
+  w.querySelector("svg").classList.toggle("hasf", j != null);
+  w.querySelectorAll("[data-mlp]").forEach(x => x.classList.toggle("hl", x.dataset.mlp === j));
+});
+document.addEventListener("mouseout", e => {
+  const w = e.target.closest && e.target.closest(".mlwrap");
+  if (w && !(e.relatedTarget && w.contains(e.relatedTarget) && e.relatedTarget.closest("[data-mlp]"))) {
+    w.querySelector("svg").classList.remove("hasf"); w.querySelectorAll(".hl").forEach(x => x.classList.remove("hl"));
+  }
+});
+document.addEventListener("click", e => {
+  const w = e.target.closest && e.target.closest(".mlwrap");
+  if (!w) return;
+  if (e.target.closest(".mlclr")) { w.dataset.pins = ""; mlSync(w); return; }
+  const el = e.target.closest("[data-mlp]");
+  if (!el) return;
+  const pins = mlPins(w), j = el.dataset.mlp, c = pins.indexOf(j);
+  if (c >= 0) pins[c] = "_";  // цвет остальных не меняется: слот освобождается
+  else { const f = pins.indexOf("_"); if (f >= 0) pins[f] = j; else if (pins.length < MLPIN.length) pins.push(j); }
+  while (pins.length && pins[pins.length - 1] === "_") pins.pop();
+  w.dataset.pins = pins.join(",");
+  mlSync(w);
+});
 // пузырьковая: x – число сделок, y – приведённая цена, площадь круга – объём экспозиции, штриховка – чистовая отделка
 function bubble(items, o = {}) {
   const W = 1000, H = o.h || 600, pl = 64, pr = 20, pt = 30, pb = 50, id = "hatch-" + (o.id || "b");
@@ -1115,6 +1200,7 @@ function pageLoc(k) {
   h += card("Экспозиция: средняя цена м² и средняя площадь", legend([["var(--blue)", "Средняя цена м², тыс. ₽ (линия)"], ["var(--blue2)", "Средняя площадь, м² (столбцы)"]]) +
     combo(M, S.map(s => s.price), S.map(s => s.area), S.map(s => s.darea)),
     "В середине столбца – изменение средней площади к предыдущему месяцу." + (k === "pulman" ? " За ноябрь – по конкурентам без Пульмана." : ""));
+  h += projLinesCard(k);
 
   // по проектам
   const P = E.projects;
