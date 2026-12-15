@@ -179,15 +179,15 @@ function projLines(S, o = {}) {  // S: [{p, our, c, v:[12], n?:[12]}]
   const W = 1000, H = 460, pt = 16, pb = 30, pl = 44, pr = 210, n = M.length;
   const all = S.flatMap(p => p.v).filter(v => v != null);
   let mn = Math.min(...all), mx = Math.max(...all);
-  const step = [5, 10, 20, 25, 50].find(s => (mx - mn) / s <= 7) || 100;
+  const step = [0.5, 1, 2, 5, 10, 20, 25, 50].find(s => (mx - mn) / s <= 7) || 100;
   mn = Math.floor(mn / step) * step; mx = Math.ceil(mx / step) * step; if (mx === mn) mx += step;
   const cw = (W - pl - pr - 16) / (n - 1), X = i => pl + 8 + i * cw, Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb);
   const cnt = (p, i) => p.n ? ` (${p.n[i]} ${plural(p.n[i], "сделка", "сделки", "сделок")})` : p.lst && p.lst[i] != null && Math.abs(p.lst[i] - p.v[i]) >= 0.05 ? ` (по прайсу ${nf(p.lst[i])})` : "";
   let s = `<svg class="chart mlc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
-  for (let v = mn; v <= mx + 1e-9; v += step) s += `<line class="gl" x1="${pl}" x2="${W - pr + 4}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
+  for (let v = mn; v <= mx + 1e-9; v += step) s += `<line class="gl" x1="${pl}" x2="${W - pr + 4}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end">${step < 1 ? nf(v) : n0(v)}</text>`;
   M.forEach((l, i) => {
     const rows = S.filter(p => p.v[i] != null).sort((a, b) => b.v[i] - a.v[i]);
-    const t = `${mlab(l)}, ${o.what || "средняя цена м²"}, тыс. ₽\n` + rows.map(p => `${p.our ? "● " : ""}${p.p} – ${nf(p.v[i])}${cnt(p, i)}`).join("\n");
+    const t = `${mlab(l)}, ${o.what || "средняя цена м²"}, ${o.unit || "тыс. ₽"}\n` + rows.map(p => `${p.our ? "● " : ""}${p.p} – ${nf(p.v[i])}${cnt(p, i)}`).join("\n");
     s += `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(l)}</text><rect data-tip="${esc(t)}" x="${X(i) - cw / 2}" y="0" width="${cw}" height="${H - pb}" fill="transparent"/>`;
   });
   // подписи справа у последней точки, раздвинутые по вертикали
@@ -195,7 +195,7 @@ function projLines(S, o = {}) {  // S: [{p, our, c, v:[12], n?:[12]}]
   const ord = [...last].sort((a, b) => a.y - b.y), gap = 15;
   ord.forEach((q, j) => { q.ly = Math.max(q.y, j ? ord[j - 1].ly + gap : pt); });
   if (ord.length && ord[ord.length - 1].ly > H - pb) for (let j = ord.length - 1; j >= 0; j--) ord[j].ly = Math.min(ord[j].ly, j === ord.length - 1 ? H - pb : ord[j + 1].ly - gap);
-  const short = t => t.length > 24 ? t.slice(0, 23).trim() + "…" : t;
+  const short = (t, m = 24) => t.length > m ? t.slice(0, m - 1).trim() + "…" : t;  // с пометкой месяца – короче
   const lines = S.map((p, j) => {
     const v = p.v, L0 = last[j];
     let d = "", ok = false;
@@ -208,13 +208,13 @@ function projLines(S, o = {}) {  // S: [{p, our, c, v:[12], n?:[12]}]
       g += `<circle${iso ? ' class="iso"' : ""} cx="${X(i).toFixed(1)}" cy="${Y(x).toFixed(1)}" r="${p.our ? 4 : 3.5}"><title>${esc(p.p + ", " + mlab(M[i]) + ": " + nf(x) + cnt(p, i))}</title></circle><text class="pv" x="${X(i).toFixed(1)}" y="${(Y(x) - 9).toFixed(1)}" text-anchor="middle">${nf(x)}</text>`;
     });
     const lx = X(L0.i) + 8, ex = W - pr + 10;
-    g += `<path class="lead" d="M${lx} ${L0.y.toFixed(1)}L${ex - 4} ${L0.ly.toFixed(1)}"/><text class="lb" x="${ex}" y="${(L0.ly + 4).toFixed(1)}">${esc(short(p.p))} <tspan>${nf(L0.v)}${L0.i < n - 1 ? " (" + MSH[(L0.i + 11) % 12] + ")" : ""}</tspan></text>`;
+    g += `<path class="lead" d="M${lx} ${L0.y.toFixed(1)}L${ex - 4} ${L0.ly.toFixed(1)}"/><text class="lb" x="${ex}" y="${(L0.ly + 4).toFixed(1)}">${esc(short(p.p, L0.i < n - 1 ? 20 : 24))} <tspan>${nf(L0.v)}${L0.i < n - 1 ? " (" + MSH[(L0.i + 11) % 12] + ")" : ""}</tspan></text>`;
     return { our: p.our, g: g + "</g>" };
   });
   s += lines.filter(x => !x.our).map(x => x.g).join("") + lines.filter(x => x.our).map(x => x.g).join("");  // наш – поверх
   return s + "</svg>";
 }
-function projDiscHist(k, ish) {  // проект → цена м² экспозиции по месяцам с доп. скидками «Исх» (по корпусам), тыс. ₽
+function projDiscHist(k, ish, what) {  // проект → цена м² (тыс. ₽) или бюджет лота (what="budget", млн ₽) экспозиции по месяцам с доп. скидками «Исх» (по корпусам)
   const L = D.locs[k], items = ish.lst.map(i => [i, resolveItem(i, L.projects)]).filter(x => x[1]), out = {};
   L.expo.projects.forEach(p => {
     const ks = p.hist && p.hist.ks;
@@ -225,32 +225,54 @@ function projDiscHist(k, ish) {  // проект → цена м² экспоз�
       dk[kk] = plookup(ish.disc, it ? it[0] : p.p, p.p)[1] || 0;
     });
     out[p.p] = M.map((_, i) => {
-      let a = 0, c = 0;
-      Object.entries(ks).forEach(([kk, v]) => { if (v[i]) { a += v[i][0]; c += v[i][1] * (1 - dk[kk]); } });
+      let a = 0, c = 0, n = 0;
+      Object.entries(ks).forEach(([kk, v]) => { if (v[i]) { a += v[i][0]; c += v[i][1] * (1 - dk[kk]); n += v[i][2] || 0; } });
+      if (what === "budget") return n ? Math.round(100 * c / n / 1000) / 100 : null;
       return a ? Math.round(10 * c / a) / 10 : null;
     });
   });
   return out;
 }
+const MLMODE = {};  // «expo»/«deals» → "price" | "budget" (выбор переключателя, общий для локаций)
 function projLinesCard(k, kind) {
-  const L = D.locs[k], C = projColors(k);
+  const L = D.locs[k], C = projColors(k), bud = MLMODE[kind] === "budget";
   let S, title, note;
   if (kind === "deals") {
-    const pmp = L.deals.pmp || {}, pm = L.deals.pm || {};
-    S = Object.keys(pmp).filter(p => pmp[p].some(v => v != null)).map(p => ({ p, our: isOur(k, p), c: C[p], v: pmp[p], n: pm[p] }));
-    title = "Сделки: средняя цена м² по проектам, тыс. ₽";
-    note = "Средняя цена м² сделок проекта за месяц (бюджет / площадь). Месяцы без сделок – разрыв линии; цена по 1–2 сделкам случайна – число сделок в подсказке. Ноябрь – предварительно.";
+    const pmp = L.deals.pmp || {}, pm = L.deals.pm || {}, pmb = L.deals.pmb || {};
+    S = Object.keys(pmp).filter(p => pmp[p].some(v => v != null)).map(p => ({ p, our: isOur(k, p), c: C[p], v: bud ? pmb[p] || M.map(() => null) : pmp[p], n: pm[p] }));
+    title = bud ? "Сделки: средний бюджет лота по проектам, млн ₽" : "Сделки: средняя цена м² по проектам, тыс. ₽";
+    note = (bud ? "Средний бюджет сделки проекта за месяц (сумма бюджетов / число сделок), млн руб." : "Средняя цена м² сделок проекта за месяц (бюджет / площадь).") +
+      ` Месяцы без сделок – разрыв линии; ${bud ? "бюджет" : "цена"} по 1–2 сделкам случаен${bud ? "" : "а"} – число сделок в подсказке. Ноябрь – предварительно. Доп. скидки к сделкам не применяются.`;
   } else {
-    const DH = projDiscHist(k, curIsh());
-    S = L.expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null)).map(p => ({ p: p.p, our: p.our, c: C[p.p], v: DH[p.p] || p.hist.price, lst: p.hist.price }));
-    title = "Экспозиция: средняя цена м² по проектам с учётом доп. скидок, тыс. ₽";
-    note = "Средняя цена м² экспозиции проекта на последний день месяца (взвешенная по площади) с учётом доп. скидок из листа «Исх» «Ежемес. отчета» – по очередям и корпусам, как в плашке «Средняя цена м²». Скидки в «Исх» – текущие, они применены к составу экспозиции каждого месяца. Цена по прайсу – в подсказке при наведении на месяц." + (k === "pulman" ? " Пульман – только ноябрь." : "");
+    const ish = curIsh(), DH = projDiscHist(k, ish, bud ? "budget" : "price");
+    const lstB = p => M.map((_, i) => { let c = 0, n = 0; Object.values(p.hist.ks || {}).forEach(v => { if (v[i]) { c += v[i][1]; n += v[i][2] || 0; } }); return n ? Math.round(100 * c / n / 1000) / 100 : null; });
+    S = L.expo.projects.filter(p => p.hist && p.hist.price.some(v => v != null)).map(p => {
+      const lst = bud ? lstB(p) : p.hist.price;
+      return { p: p.p, our: p.our, c: C[p.p], v: DH[p.p] || lst, lst };
+    });
+    title = bud ? "Экспозиция: средний бюджет лота по проектам с учётом доп. скидок, млн ₽" : "Экспозиция: средняя цена м² по проектам с учётом доп. скидок, тыс. ₽";
+    note = (bud ? "Средний бюджет лота в экспозиции проекта на последний день месяца (сумма стоимостей / число лотов), млн руб.," : "Средняя цена м² экспозиции проекта на последний день месяца (взвешенная по площади)") +
+      " с учётом доп. скидок из листа «Исх» «Ежемес. отчета» – по очередям и корпусам, как в плашке «Средняя цена м²». Скидки в «Исх» – текущие, они применены к составу экспозиции каждого месяца. " +
+      (bud ? "Бюджет по прайсу" : "Цена по прайсу") + " – в подсказке при наведении на месяц." + (k === "pulman" ? " Пульман – только ноябрь." : "");
   }
+  S = S.filter(p => p.v.some(v => v != null));
   if (!S.length) return "";
   note += " Наш проект – красный. Наведите на линию или название – значения по месяцам; клик закрепляет проекты (остальные приглушаются), повторный клик – снимает. Наведите на месяц – значения всех проектов.";
-  return card(title, `<div class="mlwrap"><div class="mlchips"><span class="mlhint">Проекты:</span>${S.map((p, j) => `<button type="button" class="mlchip${p.our ? " our" : ""}" data-mlp="${j}" style="--c:${p.c}"><i></i>${esc(p.p)}</button>`).join("")}<button type="button" class="mlclr" hidden>Сбросить</button></div>` +
-    projLines(S, { title, what: kind === "deals" ? "средняя цена м² сделок" : "средняя цена м² экспозиции" }) + `</div>`, note);
+  const seg = `<div class="seg mlmode" role="group" aria-label="Показатель">${[["price", "Цена м², тыс. руб."], ["budget", "Бюджет лота, млн руб."]].map(([m, t]) => `<button type="button" data-mlmode="${m}" class="${(bud ? "budget" : "price") === m ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  return `<div class="card mlcard" data-k="${k}" data-kind="${kind}"><div class="mlhead"><h3>${title}</h3>${seg}</div><div class="mlwrap"><div class="mlchips"><span class="mlhint">Проекты:</span>${S.map((p, j) => `<button type="button" class="mlchip${p.our ? " our" : ""}" data-mlp="${j}" style="--c:${p.c}"><i></i>${esc(p.p)}</button>`).join("")}<button type="button" class="mlclr" hidden>Сбросить</button></div>` +
+    projLines(S, { title, unit: bud ? "млн ₽" : "тыс. ₽", what: (bud ? "средний бюджет лота " : "средняя цена м² ") + (kind === "deals" ? "сделок" : "экспозиции") }) + `</div><div class="note">${note}</div></div>`;
 }
+document.addEventListener("click", e => {  // переключатель «Цена м² / Бюджет лота» на графиках по проектам
+  const b = e.target.closest && e.target.closest("[data-mlmode]");
+  if (!b) return;
+  const c = b.closest(".mlcard"), kind = c.dataset.kind;
+  if (MLMODE[kind] === b.dataset.mlmode || (!MLMODE[kind] && b.dataset.mlmode === "price")) return;
+  MLMODE[kind] = b.dataset.mlmode;
+  const pins = c.querySelector(".mlwrap").dataset.pins || "", box = c.parentNode, idx = [...box.children].indexOf(c);
+  c.outerHTML = projLinesCard(c.dataset.k, kind);
+  const w = box.children[idx] && box.children[idx].querySelector(".mlwrap");  // закреплённые проекты сохраняются
+  if (w && pins) { w.dataset.pins = pins; mlSync(w); }
+});
 function mlSync(w) {  // закреплённые проекты → классы
   const pins = new Set((w.dataset.pins || "").split(",").filter(Boolean));
   w.querySelectorAll("[data-mlp]").forEach(el => el.classList.toggle("pin", pins.has(el.dataset.mlp)));
