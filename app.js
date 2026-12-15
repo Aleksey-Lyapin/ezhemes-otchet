@@ -233,7 +233,7 @@ function projDiscHist(k, ish, what) {  // проект → цена м² (тыс
   });
   return out;
 }
-const MLMODE = {};  // «expo»/«deals» → "price" | "budget" (выбор переключателя, общий для локаций)
+const MLMODE = (() => { try { return JSON.parse(localStorage.getItem("ezh_mlmode")) || {}; } catch (e) { return {}; } })();  // «expo»/«deals» → "price" | "budget" (выбор переключателя, общий для локаций, хранится в браузере)
 function projLinesCard(k, kind) {
   const L = D.locs[k], C = projColors(k), bud = MLMODE[kind] === "budget";
   let S, title, note;
@@ -268,6 +268,7 @@ document.addEventListener("click", e => {  // переключатель «Це�
   const c = b.closest(".mlcard"), kind = c.dataset.kind;
   if (MLMODE[kind] === b.dataset.mlmode || (!MLMODE[kind] && b.dataset.mlmode === "price")) return;
   MLMODE[kind] = b.dataset.mlmode;
+  try { localStorage.setItem("ezh_mlmode", JSON.stringify(MLMODE)); } catch (e) {}
   const pins = c.querySelector(".mlwrap").dataset.pins || "", box = c.parentNode, idx = [...box.children].indexOf(c);
   c.outerHTML = projLinesCard(c.dataset.k, kind);
   const w = box.children[idx] && box.children[idx].querySelector(".mlwrap");  // закреплённые проекты сохраняются
