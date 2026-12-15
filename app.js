@@ -594,6 +594,16 @@ function dealsText(k) {
 // условия продаж (Power BI) и агентское вознаграждение (Нмаркет.ПРО)
 const avRates = a => uniq(((a || []).join(" ").replace(/\d+,\d+\s?%\s*\+\s*\d+,\d+\s?%/g, "").match(/\d+,\d+\s?%/g) || []).map(x => parseFloat(x.replace(",", ".")))).sort((x, y) => y - x);
 const avF = x => nf(x, 1) + "%";
+const avName = (k, p) => (D.locs[k].projects || []).find(x => x.toLowerCase() === String(p).toLowerCase()) || p;  // «Разум на Малышева» → как на сайте
+// свежие изменения АВ с прошлого снимка тарифной карты (rprev/rdir в av.js)
+function avRecent(rows, nm) {
+  const R = window.AV, rc = rows.filter(r => r.rprev);
+  if (!R || !R.recent_date) return "";
+  if (!rc.length) return ` С прошлого обновления (${R.recent_date}) ставки не менялись.`;
+  const f = r => { const a = avRates(r.rprev), b = avRates(r.v); return `${nm(r)} (${(a[0] === b[0] ? a : a.slice(0, 1)).map(avF).join(" / ")} → ${(a[0] === b[0] ? b : b.slice(0, 1)).map(avF).join(" / ")})`; };
+  const up = rc.filter(r => r.rdir === "up"), dn = rc.filter(r => r.rdir === "down"), st = rc.filter(r => !r.rdir);
+  return ` С прошлого обновления (${R.recent_date}) ` + [up.length ? `повысили – ${list(up, f)}` : "", dn.length ? `снизили – ${list(dn, f)}` : "", st.length ? `изменили структуру выплаты – ${list(st, f)}` : ""].filter(Boolean).join("; ") + ".";
+}
 function marketText(k) {
   const o = {}, C = window.COND, CL = C && C.locs[k], A = window.AV && window.AV.locs[k], our = D.locs[k].our;
   if (CL) {
@@ -605,15 +615,17 @@ function marketText(k) {
     o.cond = s;
   }
   if (A) {
-    const chg = A.filter(r => r.st === "changed"), f = r => `${r.p} (${avRates(r.prev).map(avF).join(" / ")} → ${avRates(r.v).map(avF).join(" / ")})`;
-    const f1 = r => { const a = avRates(r.prev)[0], b = avRates(r.v)[0]; return a === b ? f(r) : `${r.p} (${a != null ? avF(a) : "?"} → ${b != null ? avF(b) : "?"})`; };
+    const nm = r => r.our ? our : avName(k, r.p);
+    const chg = A.filter(r => r.st === "changed"), f = r => `${nm(r)} (${avRates(r.prev).map(avF).join(" / ")} → ${avRates(r.v).map(avF).join(" / ")})`;
+    const f1 = r => { const a = avRates(r.prev)[0], b = avRates(r.v)[0]; return a === b ? f(r) : `${nm(r)} (${a != null ? avF(a) : "?"} → ${b != null ? avF(b) : "?"})`; };
     const cc = chg.filter(r => !r.our), up = cc.filter(r => r.dir === "up"), dn = cc.filter(r => r.dir === "down"), st = cc.filter(r => !r.dir);
     const cmp = A.some(r => r.st === "same" || r.st === "changed");
-    let s = !cmp ? `Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}): сравнения с прошлым месяцем нет; ставки – от ${avF(Math.min(...A.flatMap(r => avRates(r.v))))} до ${avF(Math.max(...A.flatMap(r => avRates(r.v))))}.`
-      : cc.length ? `Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}) изменилось у ${cc.length} ${plural(cc.length, "конкурента", "конкурентов", "конкурентов")}` + [up.length ? `: повысили – ${list(up, f1)}` : "", dn.length ? `${up.length ? "; " : ": "}снизили – ${list(dn, f1)}` : "", st.length ? `${up.length || dn.length ? "; " : ": "}изменили структуру выплаты – ${list(st, f)}` : ""].join("") + "."
+    let s = !cmp ? `Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}): сравнения с ${window.AV.prev_src} нет – локации в нём не было; ставки конкурентов – от ${avF(Math.min(...A.flatMap(r => avRates(r.v))))} до ${avF(Math.max(...A.flatMap(r => avRates(r.v))))}.`
+      : cc.length ? `Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}) по сравнению с ${window.AV.prev_src} изменилось у ${cc.length} ${plural(cc.length, "конкурента", "конкурентов", "конкурентов")}` + [up.length ? `: повысили – ${list(up, f1)}` : "", dn.length ? `${up.length ? "; " : ": "}снизили – ${list(dn, f1)}` : "", st.length ? `${up.length || dn.length ? "; " : ": "}изменили структуру выплаты – ${list(st, f)}` : ""].join("") + "."
       : `Агентское вознаграждение конкурентов (Нмаркет.ПРО на ${window.AV.date}) за месяц не изменилось.`;
     const ro = A.find(r => r.our);
     if (ro && ro.st !== "na") s += ` Наш проект ${our} – ${avRates(ro.v).map(avF).join(" / ")}${ro.st === "changed" ? ` (ранее – ${avRates(ro.prev).map(avF).join(" / ")})` : ro.st === "same" ? " (без изменений)" : ""}.`;
+    s += avRecent(A, nm);
     o.av = s;
   }
   return o;
@@ -1389,10 +1401,15 @@ function trends() {
   o.push(`Доля ипотеки в сделках ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].mort}% (в октябре ${de[i].mort_prev}%)`).join(", ")}.`);
   // АВ: проекты без повторов (Сибирский сад, Вэйвер и др. есть в нескольких локациях)
   if (window.AV) {
-    const seen = {}; Object.values(window.AV.locs).flat().filter(r => r.st === "changed").forEach(r => seen[r.p] = r);
+    const seen = {}; Object.values(window.AV.locs).flat().filter(r => r.st === "changed" && !r.our).forEach(r => seen[r.p] = r);
     const v = Object.values(seen), up = v.filter(r => r.dir === "up"), dn = v.filter(r => r.dir === "down"), st = v.filter(r => !r.dir);
     const dd = dn.map(r => avRates(r.prev)[0] - avRates(r.v)[0]).filter(x => x > 0), rng = dd.length ? ` (макс. ставка – на ${nf(Math.min(...dd), 1)}–${nf(Math.max(...dd), 1)} п.п.)` : "";
-    if (v.length) o.push(`Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}) изменилось у ${v.length} ${plural(v.length, "проекта", "проектов", "проектов")}: снизили – ${dn.length}${rng}, повысили – ${up.length}${up.length ? ` (${up.map(r => esc(r.p)).join(", ")})` : ""}${st.length ? `, изменили структуру выплаты – ${st.length}` : ""}.`);
+    const nmA = p => { const k = Object.keys(window.AV.locs).find(k => window.AV.locs[k].some(r => r.p === p)); return esc(k ? avName(k, p) : p); };
+    let s = v.length ? `Агентское вознаграждение (Нмаркет.ПРО на ${window.AV.date}) по сравнению с ${window.AV.prev_src} изменилось у ${v.length} ${plural(v.length, "конкурента", "конкурентов", "конкурентов")}: снизили – ${dn.length}${rng}, повысили – ${up.length}${up.length ? ` (${up.map(r => nmA(r.p)).join(", ")})` : ""}${st.length ? `, изменили структуру выплаты – ${st.length}` : ""}.` : "";
+    const rs = {}; Object.values(window.AV.locs).flat().filter(r => r.rprev).forEach(r => rs[r.p] = r);
+    const rv = Object.values(rs);
+    if (window.AV.recent_date) s += rv.length ? ` С прошлого обновления (${window.AV.recent_date}): ` + [["up", "повысили"], ["down", "снизили"], [null, "изменили структуру выплаты"]].map(([d, w]) => { const x = rv.filter(r => (r.rdir || null) === d); return x.length ? `${w} – ${x.map(r => `${nmA(r.p)} (${avF(avRates(r.rprev)[0])} → ${avF(avRates(r.v)[0])})`).join(", ")}` : ""; }).filter(Boolean).join("; ") + "." : ` С прошлого обновления (${window.AV.recent_date}) ставки не менялись.`;
+    if (s) o.push(s.trim());
   }
   return o;
 }
