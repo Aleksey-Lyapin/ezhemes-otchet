@@ -662,13 +662,14 @@ function conclHtml(k) {
 // ---------- страницы ----------
 // за счёт чего изменилась средняя цена проекта
 const lotG = n => n % 10 === 1 && n % 100 !== 11 ? "лота" : "лотов";
-function whyText(w) {
+function whyText(w, mark) {  // mark – выделить цветом переоценку (реальное изменение цен лотов)
   const T = 0.3, parts = [];
   if (Math.abs(w.pe) >= T) {
     const [n, r, n2, r2] = w.pe < 0 ? [w.dn, w.dn_rng, w.up, w.up_rng] : [w.up, w.up_rng, w.dn, w.dn_rng];
     let t = `${w.pe < 0 ? "снижение" : "повышение"} цен у ${n} из ${w.com} ${lotG(w.com)} на ${r}%`;
     if (n2 >= Math.max(3, 0.1 * w.com)) t += ` (${w.pe < 0 ? "повышение" : "снижение"} у ${n2} на ${r2}%)`;
-    parts.push([Math.abs(w.pe), `переоценка ${sg(w.pe)}: ${t}`]);
+    const txt = `переоценка ${sg(w.pe)}: ${t}`;
+    parts.push([Math.abs(w.pe), mark ? `<span class="rp ${w.pe < 0 ? "dn" : "up"}">${txt}</span>` : txt]);
   }
   if (Math.abs(w.se) >= T) {
     const it = [], up = w.se > 0;
@@ -702,7 +703,7 @@ function expoWhyList(S, our) {
 function whyList(PC) {
   const rows = PC.filter(p => p.why && Math.abs(p.why.tot) >= 0.3).sort((a, b) => Math.abs(b.why.tot) - Math.abs(a.why.tot));
   const rest = PC.filter(p => p.why && Math.abs(p.why.tot) < 0.3);
-  let s = `<ul class="concl why">` + rows.map(p => `<li><b${p.our ? ' style="color:var(--red)"' : ""}>${esc(p.p)} ${sg(p.dprice)}</b> – ${whyText(p.why) || "изменение структуры предложения"}.</li>`).join("");
+  let s = `<ul class="concl why">` + rows.map(p => `<li><b${p.our ? ' style="color:var(--red)"' : ""}>${esc(p.p)} ${sg(p.dprice)}</b> – ${whyText(p.why, true) || "изменение структуры предложения"}.</li>`).join("");
   if (rest.length) s += `<li><b>Без существенных изменений (менее ±0,3%)</b> – ${rest.map(p => esc(p.p)).join(", ")}.</li>`;
   return s + "</ul>";
 }
@@ -869,7 +870,7 @@ function projCard(k, p) {
   if (has(pm)) ch.push(card("Сделки по месяцам, шт.", vbar({ labels: M, values: pm.map(v => v || null), w: 600, h: 210, color: i => i === CUR ? "var(--blue2)" : "var(--blue)" })));
   if (has(pmp)) ch.push(card("Цена м² сделок, тыс. ₽", line(M, [{ name: "Цена", color: our ? "var(--red)" : "var(--blue)", values: pmp }], { w: 600, h: 210, d: 1, unit: "тыс. руб./кв. м" })));
   if (ch.length) h += `<div class="grid2">${ch.join("")}</div>`;
-  if (X && X.why) { const w = whyText(X.why); if (w) h += `<div class="pm-note"><b>Почему изменилась цена экспозиции за ноябрь:</b> ${w}.</div>`; }
+  if (X && X.why) { const w = whyText(X.why, true); if (w) h += `<div class="pm-note"><b>Почему изменилась цена экспозиции за ноябрь:</b> ${w}.</div>`; }
   const rr = ROOMS.filter(r => (X && X.rooms[r]) || (nv && nv.rooms[r] && nv.rooms[r].n));
   if (rr.length) h += card("По комнатности: экспозиция 30.11 и сделки ноября*", table(["Комнаты", "Экспозиция, шт.", "Сделки, шт.", "Ср. площадь сделок, м²", "Цена м² сделок, тыс. ₽", "Бюджет сделок, млн ₽", "Ипотека"],
     rr.map(r => { const d = nv && nv.rooms[r] || {}; return { cells: [r, X ? X.rooms[r] || "—" : "—", d.n || "—", d.n ? nf(d.area) : "—", d.n ? nf(d.price) : "—", d.n ? nf(d.budget, 2) : "—", d.n ? d.mort + "%" : "—"] }; })
@@ -1257,7 +1258,7 @@ function pageLoc(k) {
   const PC = PP.filter(p => p.price_prev != null);
   h += card("Средняя цена м² по проектам: октябрь и ноябрь, тыс. ₽", legend([["var(--blue2)", "Октябрь"], ["var(--blue)", "Ноябрь"], ["var(--red)", our + " (ноябрь)"]]) +
     gbar(PC.map(p => p.p), PC.map(p => p.price_prev), PC.map(p => p.price), { our: i => PC[i].our, pct: PC.map(p => p.dprice) }) + whyList(PC),
-    "Над столбцами – изменение средней цены м² за ноябрь. Переоценка – изменение цен лотов, которые были в продаже и в октябре, и в ноябре (сравнение по каждому лоту). Структура – выбытие лотов (продажи, снятие) и вывод новых. Изменения меньше 0,3% не расшифровываются.");
+    "Над столбцами – изменение средней цены м² за ноябрь. Переоценка – изменение цен лотов, которые были в продаже и в октябре, и в ноябре (сравнение по каждому лоту). Структура – выбытие лотов (продажи, снятие) и вывод новых. Изменения меньше 0,3% не расшифровываются. Цветом выделена переоценка – реальное изменение цен: <span class=\"rp up\">повышение</span>, <span class=\"rp dn\">снижение</span>.");
   h += privedSection(k);
 
   // сделки
