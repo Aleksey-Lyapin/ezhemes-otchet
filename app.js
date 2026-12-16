@@ -564,6 +564,24 @@ function expoText(k) {
     q += lo.length ? `дешевле – ${capList(lo, f)}` : "это самая низкая приведённая цена в локации";
     if (eq.length) q += `; на уровне нашего – ${eq.map(x => x.name).join(", ")}`;
     q += hi.length ? `; дороже – ${hi.length} из ${oth.length} (медиана ${sg0(100 * med(hi.map(x => x.vs)))}), ближайшие – ${list(hi.slice(0, 3), f)}.` : "; конкурентов дороже нет.";
+    // сравнение с отчётом за прошлый месяц (D.prived_prev – отклонения от нашего проекта, целые %)
+    const PV = D.prived_prev && D.prived_prev[k];
+    if (PV) {
+      const pv = {}; PV.rows.forEach(([n, d, p]) => pv[n] = { d, p });
+      const sgi = d => (d > 0 ? "+" : d < 0 ? "–" : "") + Math.abs(d) + "%";
+      const cmp = oth.filter(x => pv[x.name]).map(x => ({ x, a: pv[x.name].d, b: Math.round(100 * x.vs) })).map(c => ({ ...c, d: c.b - c.a }));
+      const big = cmp.filter(c => Math.abs(c.d) >= 3), u = big.filter(c => c.d > 0).sort((a, b) => b.d - a.d), dn = big.filter(c => c.d < 0).sort((a, b) => a.d - b.d);
+      const fc = c => `${c.x.name} (${sgi(c.a)} → ${sgi(c.b)})`;
+      const ob = pv[PV.base], cross = cmp.filter(c => c.a > 0 && c.b < 0 || c.a < 0 && c.b > 0);
+      q += ` К отчёту за октябрь 2026: приведённая цена нашего проекта – ${ob ? `${nf(ob.p)} → ${nf(b0.adj)} тыс. руб. (${sg(pc(b0.adj, ob.p))}${PV.area && Math.abs(PV.area - PR.base_area) >= 0.05 ? `; площадь приведения в октябре – ${nf(PV.area)} кв. м` : ""})` : nf(b0.adj) + " тыс. руб."}. Относительно нас ` +
+        (u.length ? `подорожали – ${list(u, fc)}` : "заметно не подорожал никто") + "; " + (dn.length ? `подешевели – ${list(dn, fc)}` : "заметно не подешевел никто") +
+        `; у остальных ${cmp.length - big.length} проектов отклонение изменилось не более чем на 2 п.п.` +
+        (cross.length ? ` Поменялись местами с нашим проектом: ${list(cross, fc)}.` : "");
+      const gone = PV.rows.filter(([n]) => n !== PV.base && !PR.rows.some(r => r.name === n)), nw = oth.filter(x => !pv[x.name]);
+      if (gone.length) q += ` Выбыли из сравнения: ${gone.map(([n, d]) => `${n} (${sgi(d)})`).join(", ")}.`;
+      if (nw.length) q += ` Новые в сравнении: ${list(nw, f)}.`;
+      if (!q.endsWith(".")) q += ".";
+    }
     o.prived = q;
   }
   return o;
