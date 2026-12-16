@@ -67,7 +67,7 @@ function hbar(items, o = {}) {
   const W = o.w || 1000, L = o.lw || Math.round(W * 0.3);
   const lab = items.map(it => tw(it.label) > L - 14 ? wrapLabel(it.label, Math.floor((L - 14) / (12 * 0.62)), 2) : [String(it.label)]);
   const rh = lab.some(l => l.length > 1) ? 40 : 30, H = items.length * rh + 6;
-  const R = Math.max(...items.map(it => tw(nf(it.value, o.d ?? 1), 12.5) + (it.note ? tw(" " + it.note) : 0))) + 14;
+  const R = Math.max(...items.map(it => tw(nf(it.value, o.d ?? 1), 12.5) + (it.note ? tw(" " + it.note) : 0) + (it.note2 ? tw("  (" + it.note2 + ")", 12) : 0))) + 14;
   const max = Math.max(...items.map(i => i.value || 0)) || 1;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
   items.forEach((it, k) => {
@@ -76,7 +76,7 @@ function hbar(items, o = {}) {
     s += `<rect data-tip="${esc(it.tip || it.label + ": " + nf(it.value, o.d ?? 1))}" x="${L}" y="${cy - 10}" width="${Math.max(w, 1)}" height="20" rx="4" fill="${it.our ? "var(--red)" : "var(--blue)"}"/>`;
     const inFit = it.inner && tw(it.inner, 12) + 16 <= w;
     if (inFit) s += `<text x="${L + w - 8}" y="${cy + 4}" text-anchor="end" pointer-events="none" style="fill:#fff;font-weight:600">${esc(it.inner)}</text>`;
-    s += `<text class="v" x="${L + w + 8}" y="${cy + 4}">${nf(it.value, o.d ?? 1)}${it.note ? ` <tspan style="fill:var(--ink3);font-weight:400">${esc(it.note)}</tspan>` : ""}${it.inner && !inFit ? ` <tspan style="fill:var(--ink2);font-weight:400">(${esc(it.inner)})</tspan>` : ""}</text>`;
+    s += `<text class="v" x="${L + w + 8}" y="${cy + 4}">${nf(it.value, o.d ?? 1)}${it.note ? ` <tspan style="fill:${it.note2 ? "var(--ink2);font-weight:600" : "var(--ink3);font-weight:400"}">${esc(it.note)}</tspan>` : ""}${it.note2 ? `<tspan dx="8" style="fill:var(--ink3);font-weight:400;font-size:12px;opacity:.8">(${esc(it.note2)})</tspan>` : ""}${it.inner && !inFit ? ` <tspan style="fill:var(--ink2);font-weight:400">(${esc(it.inner)})</tspan>` : ""}</text>`;
   });
   return s + "</svg>";
 }
@@ -1162,8 +1162,15 @@ function privedHtml(k, P) {
   const src = ISH_SRC === "live" ? `доп. скидки и корр-ки – из «Исх» на ${ISH_T.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "доп. скидки и корр-ки – из «Исх» на момент сборки сайта (таблица сейчас недоступна)";
   let h = `<h2>Приведённые цены экспозиции</h2><div class="asof">На 30.11.2026 · цены приведены к отделке white box (под чистовую) и к средней площади экспозиции ${esc(P.base)} – ${nf(P.base_area)} кв. м, с учётом доп. скидок · ${src}</div>`;
   if (P.skipped && P.skipped.length) h += `<div class="warn">Строки перечня «Исх» без сопоставления с Объективом (не показаны): ${P.skipped.map(esc).join(", ")}.</div>`;
-  h += card("Приведённая средняя цена м², тыс. ₽", hbar(R.map(r => ({ label: r.name, value: r.adj, our: r.our, note: r.our ? "" : sg0(100 * r.vs), tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м² (${sg0(100 * r.vs)} к ${P.base}), ${r.n} лот.` })), { d: 1, w: 1000, lw: 330 }),
-    "Подпись – отклонение от нашего проекта. " + [
+  const PP = D.prived_prev && D.prived_prev[k], pm = PP ? D.prived_prev.mon : "", pv = {};
+  if (PP) PP.rows.forEach(([n, d, p]) => pv[n] = { d, p });
+  const sgi = d => (d > 0 ? "+" : d < 0 ? "–" : "") + Math.abs(d) + "%";
+  const prevNote = r => !PP ? "" : r.our ? (pv[r.name] ? `${pm} ${nf(pv[r.name].p)}` : "") : pv[r.name] ? `${pm} ${sgi(pv[r.name].d)}` : `${pm} —`;
+  const prevTip = r => !PP ? "" : pv[r.name] ? `\nв ${pm === "окт." ? "октябре" : pm}: ${r.our ? "" : sgi(pv[r.name].d) + ", "}${nf(pv[r.name].p)} тыс. ₽/м²` : `\nв ${pm === "окт." ? "октябре" : pm}: не было в сравнении`;
+  const gone = PP ? PP.rows.filter(([n]) => !R.some(r => r.name === n)) : [];
+  h += card("Приведённая средняя цена м², тыс. ₽", hbar(R.map(r => ({ label: r.name, value: r.adj, our: r.our, note: r.our ? "" : sg0(100 * r.vs), note2: prevNote(r), tip: `${r.name}: ${nf(r.adj)} тыс. ₽/м² (${sg0(100 * r.vs)} к ${P.base}), ${r.n} лот.` + prevTip(r) })), { d: 1, w: 1000, lw: 330 }),
+    "Подпись – отклонение от нашего проекта" + (PP ? `; в скобках серым – отклонение в отчёте за октябрь 2026 (у нашего проекта – его приведённая цена тогда: ${esc(PP.base)} – ${nf(pv[PP.base] ? pv[PP.base].p : null)} тыс. ₽/м²${PP.area ? `, площадь ${nf(PP.area)} кв. м` : ""}), «—» – проекта не было в октябрьском сравнении` +
+      (gone.length ? `. В октябре в сравнении были также: ${gone.map(([n, d]) => `${esc(n)} (${sgi(d)})`).join(", ")} – сейчас их нет в перечне «Исх» или в экспозиции` : "") : "") + ". " + [
       R.filter(r => r.disc).length ? "Доп. скидки: " + R.filter(r => r.disc).map(r => `${esc(r.name)} – ${pf(r.disc, r.disc * 100 % 1 ? 1 : 0)}`).join(", ") + "." : "",
       R.filter(r => r.fin).length ? "Корр-ка на отделку (до white box): " + R.filter(r => r.fin).map(r => `${esc(r.name)} – ${nf(r.fin)} тыс. ₽/м²${r.fin_share < 0.999 ? ` (${esc(r.fin_key.match(/\((.*)\)/)[1])}: ${n0(100 * r.fin_share)}% площади)` : ""}`).join(", ") + "." : ""].join(" "));
   // расчёт (тренд, методика, таблица) – скрыт под «глазиком»
@@ -1175,8 +1182,8 @@ function privedHtml(k, P) {
 <li>Средняя цена м² проекта (очереди) – средневзвешенная по экспозиции Объектива, за вычетом доп. скидки и с поправкой на отделку (лист «Исх»).</li>
 <li>Поправка на площадь: цена × тренд(${nf(P.base_area)} м²) / тренд(ср. площадь проекта) – так цена пересчитывается к средней площади нашего проекта.</li>
 <li>Отклонение – приведённая цена проекта к приведённой цене ${esc(P.base)}${P.base.endsWith(".") ? "" : "."}</li></ul>`) + `</div>`;
-  h += card("Расчёт приведённых цен", table(["Проект / очередь", "Лотов", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Доп. скидка", "Корр-ка на отделку, тыс. ₽/м²", "Цена с учётом скидки и отделки", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту"],
-    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), r.n, nf(r.area), nf(r.price), r.disc ? pf(r.disc, r.disc * 100 % 1 ? 1 : 0) : "—", r.fin ? nf(r.fin) : "—", nf(r.price_net), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg0(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }] }))));
+  h += card("Расчёт приведённых цен", table(["Проект / очередь", "Лотов", "Ср. площадь, м²", "Ср. цена м², тыс. ₽", "Доп. скидка", "Корр-ка на отделку, тыс. ₽/м²", "Цена с учётом скидки и отделки", "Корр-ка на площадь", "Приведённая цена м², тыс. ₽", "К нашему проекту"].concat(PP ? ["К нашему проекту в октябре"] : []),
+    R.map(r => ({ cls: r.our ? "our" : "", cells: [esc(r.name), r.n, nf(r.area), nf(r.price), r.disc ? pf(r.disc, r.disc * 100 % 1 ? 1 : 0) : "—", r.fin ? nf(r.fin) : "—", nf(r.price_net), sg(100 * r.corr), nf(r.adj), r.our ? "—" : { v: sg0(100 * r.vs), c: Math.round(100 * r.vs) ? cls(r.vs) : "" }].concat(PP ? [r.our ? "—" : pv[r.name] ? sgi(pv[r.name].d) : "—"] : []) }))));
   h += `</details>`;
   return h;
 }
