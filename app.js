@@ -63,10 +63,12 @@ function catLabels(labels, bw, fs0) {
     return { lines, fs: Math.min(fs0, (bw - 6) / (longest * 0.62)) };
   });
 }
-function hbar(items, o = {}) {
+const hbarLab = (items, L) => items.map(it => tw(it.label) > L - 14 ? wrapLabel(it.label, Math.floor((L - 14) / (12 * 0.62)), 2) : [String(it.label)]);
+const hbarRh = (items, L) => hbarLab(items, L).some(l => l.length > 1) ? 40 : 30;  // высота строки – чтобы соседний график шёл строка в строку
+function hbar(items, o = {}) {  // o.rh – высота строки, o.nolab – без подписей слева (подписи – у соседнего графика)
   const W = o.w || 1000, L = o.lw || Math.round(W * 0.3);
-  const lab = items.map(it => tw(it.label) > L - 14 ? wrapLabel(it.label, Math.floor((L - 14) / (12 * 0.62)), 2) : [String(it.label)]);
-  const rh = lab.some(l => l.length > 1) ? 40 : 30, H = items.length * rh + 6;
+  const lab = o.nolab ? items.map(() => []) : hbarLab(items, L);
+  const rh = o.rh || (lab.some(l => l.length > 1) ? 40 : 30), H = items.length * rh + 6;
   const R = Math.max(...items.map(it => tw(nf(it.value, o.d ?? 1), 12.5) + (it.note ? tw(" " + it.note) : 0) + (it.note2 ? tw("  (" + it.note2 + ")", 12) : 0))) + 14;
   const max = Math.max(...items.map(i => i.value || 0)) || 1;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`;
@@ -1134,12 +1136,12 @@ function priceKpis(k) {
   const disc = T && T.d > 1e-6 ? `<div class="kd">с доп. скидками – <b>${nf(T.price)} тыс. ₽</b> <span title="Средняя доп. скидка по экспозиции локации, взвешенная по стоимости лотов">(–${nf(100 * T.d)}%)</span></div>` : "";
   return `<div class="kpis">${kpi("Средняя цена м²", "локация, по прайсам", nf(X.price) + " тыс. ₽", disc)}${kpi("Средняя площадь", "локация", nf(X.area) + " м²")}${kpi("Мин. стоимость лота", "", nf(X.min, 2) + " млн ₽")}${kpi("Макс. стоимость лота", "", nf(X.max, 2) + " млн ₽")}</div>`;
 }
-function priceDiscCard(k, PP) {
+function priceDiscCard(k, PP) {  // слева в паре с «Средняя площадь» – строки на одном уровне
   if (!ISH) ISH = parseIsh(D.prived_cfg.ish_csv);
   const F = projDisc(k, ISH), any = PP.some(p => F[p.p]);
   return card("Экспозиция, средняя цена м², тыс. ₽", hbar(PP.map(p => ({ label: p.p, value: p.price, our: p.our, note: p.fin,
     inner: F[p.p] ? "со скидкой – " + nf(F[p.p].price, 1) : "",
-    tip: `${p.p}: ${nf(p.price, 1)} тыс. ₽/м²` + (F[p.p] ? `, со скидкой ${nf(F[p.p].price, 1)} (−${nf(100 * F[p.p].d, 1)}%)` : "") })), { d: 1, w: 1000, lw: 260 }),
+    tip: `${p.p}: ${nf(p.price, 1)} тыс. ₽/м²` + (F[p.p] ? `, со скидкой ${nf(F[p.p].price, 1)} (−${nf(100 * F[p.p].d, 1)}%)` : "") })), { d: 1, w: 700, lw: 230, rh: hbarRh(PP.map(p => ({ label: p.p })), 230) }),
     "Подпись справа – преобладающая отделка лотов (по сайту девелопера)." + (any ? " Внутри столбца – цена с учётом доп. скидки из «Исх» (по очередям, где скидка задана отдельно); где скидки нет – без подписи." : ""));
 }
 let ISH = null, ISH_SRC = "сборки сайта", ISH_P = null;
@@ -1295,8 +1297,9 @@ function pageLoc(k) {
   const PP = P.filter(p => p.n > 0).slice().sort((a, b) => b.price - a.price);
   h += `<h2>Цены экспозиции</h2><div class="asof">На 30.11.2026, по прайсам; цена с учётом доп. скидок – по скидкам из листа «Исх» (по проектам и очередям)</div>`;
   h += `<div id="pricekpi-${k}">${priceKpis(k)}</div>`;
-  h += `<div id="pricedisc-${k}">` + priceDiscCard(k, PP) + `</div>` +
-    card("Экспозиция, средняя площадь, м²", hbar(PP.map(p => ({ label: p.p, value: p.area, our: p.our })), { d: 1, w: 1000, lw: 260 }));
+  const AR = PP.map(p => ({ label: p.p, value: p.area, our: p.our, tip: `${p.p}: ${nf(p.area, 1)} м²` })), rh = hbarRh(AR, 230);
+  h += `<div class="hpair"><div class="hp-l" id="pricedisc-${k}">` + priceDiscCard(k, PP) + `</div><div class="hp-r">` +
+    card("Экспозиция, ср. площадь, м²", `<div class="only-d">${hbar(AR, { d: 1, w: 300, lw: 8, rh, nolab: true })}</div><div class="only-m">${hbar(AR, { d: 1, w: 700, lw: 230 })}</div>`, "Строки – те же проекты, что и слева, в том же порядке.") + `</div></div>`;
   const PC = PP.filter(p => p.price_prev != null);
   h += card("Средняя цена м² по проектам: октябрь и ноябрь, тыс. ₽", legend([["var(--blue2)", "Октябрь"], ["var(--blue)", "Ноябрь"], ["var(--red)", our + " (ноябрь)"]]) +
     gbar(PC.map(p => p.p), PC.map(p => p.price_prev), PC.map(p => p.price), { our: i => PC[i].our, pct: PC.map(p => p.dprice) }) + whyList(PC),
