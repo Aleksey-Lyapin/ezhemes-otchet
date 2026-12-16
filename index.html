@@ -112,6 +112,10 @@ table.prof tr.sec td{background:var(--chip);font-weight:700;border-top:1px solid
 table.prof tr.sec td:is(.hl-up,.hl-dn,.hl-a,.hl-b,.top,.top2){background:linear-gradient(var(--hl),var(--hl)),var(--chip)}
 table.prof tr.fin td{color:var(--ink3);font-size:12px;white-space:normal;vertical-align:top;line-height:1.3}
 table.prof tr.sub td{padding-top:4px;padding-bottom:4px}
+table.prof.dense{font-size:12.5px}table.prof.dense th,table.prof.dense td{padding-left:4px;padding-right:4px}
+table.prof.dense th{min-width:0;font-size:11.5px;hyphens:auto;-webkit-hyphens:auto;overflow-wrap:break-word}
+table.prof.dense th:first-child,table.prof.dense td:first-child{min-width:96px;padding-left:6px}
+table.prof.dense tr.fin td{font-size:11px;hyphens:auto;-webkit-hyphens:auto}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin:0 4px 0 2px;border:1px solid var(--line)}
 .chart{width:100%;overflow:visible}
 .chart text{fill:var(--ink2);font:12px Inter}

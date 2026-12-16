@@ -1411,7 +1411,7 @@ function pageLoc(k) {
   const tdc = (txt, o) => o ? `<td class="${o.c}" title="${esc(o.t)}">${txt}</td>` : `<td>${txt}</td>`;
   const blk = (name, f, hl) => `<tr class="sec"><td>${name}</td>${NV.map(p => tdc(f(p), hl && hl(p, null, false))).join("")}<td class="it">${f(K)}</td></tr>` +
     RR.map(r => `<tr class="sub"><td>${r}</td>${NV.map(p => p.rooms[r].n ? tdc(f(p.rooms[r]), hl && hl(p, r, false)) : "<td></td>").join("")}<td class="it">${f(DL.nrooms[r])}</td></tr>`).join("");
-  const prof = `<div class="tw"><table class="prof"><thead><tr><th></th>${NV.map(p => `<th class="${p.our ? "our" : ""}">${esc(p.p)}</th>`).join("")}<th class="it">Итого</th></tr></thead><tbody>` +
+  const prof = `<div class="tw"><table class="prof${NV.length >= 12 ? " dense" : ""}"><thead><tr><th></th>${NV.map(p => `<th class="${p.our ? "our" : ""}">${esc(p.p)}</th>`).join("")}<th class="it">Итого</th></tr></thead><tbody>` +
     `<tr class="fin"><td>Отделка</td>${NV.map(p => `<td>${esc(p.fin || "")}</td>`).join("")}<td class="it"></td></tr>` +
     blk("Сделок, шт.", s => s.n, topRoom) + blk("Ср. площадь, м²", s => nf(s.area)) + blk("Цена м², тыс. ₽", s => nf(s.price)) +
     blk("Бюджет, млн ₽", s => nf(s.budget), budHl) + blk("Ипотека, %", s => s.mort == null ? "" : s.mort + "%", (x, r) => r ? null : mhl(x)) + `</tbody></table></div>`;
