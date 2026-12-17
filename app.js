@@ -17,7 +17,7 @@ const OCT = {
 const NOVCOMP = { alisa: [12], md: [43], dnk: [75], pulman: [] };
 // архивная копия отчёта: site/archive/<ГГГГ-ММ>/ (tools/archive.py)
 const ARCH_M = location.pathname.match(/\/archive\/(\d{4}-\d{2})\/(?:index\.html)?$/), ROOT = ARCH_M ? "../../" : "./";
-const TABS = [["sum", "Основные выводы"], ["alisa", "Алиса"], ["md", "Милый дом"], ["dnk", "ДНК"], ["pulman", "Пульман"], ["ekb", "Екатеринбург"], ["meth", "Методика"]];
+const TABS = [["sum", "Основные выводы"], ["alisa", "Алиса"], ["md", "Милый дом"], ["dnk", "ДНК"], ["pulman", "Пульман"], ["ekb", "Екатеринбург"]];
 const ROOMS = ["Студия", "1-комн", "2-комн", "3-комн", "4-комн+"];
 
 // ---------- формат ----------
@@ -675,6 +675,7 @@ function marketText(k) {
       : `${our}: ${O.length} ${plural(O.length, "акция", "акции", "акций")}, ${On.length ? `из них новых и изменённых – ${On.length} (${uniq(On.map(x => x.t.toLowerCase())).join(", ")})` : "все – без изменений к " + C.f.prev}` +
         (() => { const v = O.filter(x => x.t === "Скидка" && noStore(x)).map(x => mx(x.d)).filter(v => v != null); return v.length ? `; максимальная скидка на квартиры – ${pf(Math.max(...v))}` : ""; })() + ".";
     o.cond = [L1, L2, L3, L4].filter(Boolean);
+    o.condDisc = sk.length ? L2 : ""; o.condOur = L4; o.condD = { up, dn, nw };
     if (CL.pending && CL.pending.length) o.cond.push(`За ${C.f.cur} ещё не заполнены: ${CL.pending.join(", ")}.`);
   }
   if (A) {
@@ -1453,7 +1454,7 @@ function pageSum() {
     "Цена с доп. скидками – средневзвешенная цена экспозиции за вычетом доп. скидок из листа «Исх» (по проектам и очередям). Пульман: экспозиция, цены и МкМ – по конкурентам локации, без Пульмана (истории по нему нет); Пульман – лоты со статусом «Свободно» (лист «Пульман_Экспоз»).");
   Object.entries(D.locs).forEach(([k, L]) => {
     const e = expoText(k), d = dealsText(k), m = marketText(k), c = compText(k);
-    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, c.near, d.cnt, d.lead, d.price, d.mort, d.prived, m.av].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
+    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, c.near, d.cnt, d.lead, d.price, d.mort, d.prived, m.condDisc, m.condOur, m.av].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
   });
   h += card("Общие тренды (по данным выгрузок)", `<ul class="concl">${trends().map(x => `<li>${x}</li>`).join("")}</ul>`);
   return h;
@@ -1462,12 +1463,27 @@ function trends() {
   const L = D.locs, o = [];
   const ex = Object.values(L).map(l => l.expo.rooms[l.expo.rooms.length - 1]);
   const de = Object.values(L).map(l => l.deals.kpi);
+  {  // город по отчёту Объектив.РФ – для сравнения с локациями
+    const E = EKB, I = E.ddu.length - 1, dl = E.ddu.map((v, i) => v + E.dkp[i]), off = E.offBuild.map((v, i) => v + E.offDone[i]);
+    const dD = pc(dl[I], dl[I - 1]), lc = Object.values(L).map((l, i) => [l.name, de[i].dn]);
+    const fast = lc.filter(x => x[1] != null && x[1] > dD), slow = lc.filter(x => x[1] != null && x[1] <= dD);
+    o.push(`Рынок Екатеринбурга (Объектив.РФ): ${n0(dl[I])} ${plural(dl[I], "сделка", "сделки", "сделок")} ДДУ и ДКП (${sg(dD)} к октябрю, ${sg(E.dealsYy[I], 0)} к ноябрю 2025 г.), предложение ${n0(off[I])} лотов (${sg(pc(off[I], off[I - 1]))}), цена м² предложения ${nf(E.price[I])} тыс. ₽ (${sg(pc(E.price[I], E.price[I - 1]))} за месяц, ${sg(pc(E.price[I], E.pricePrev[I]))} за год), остатков – на ${E.term[I]} мес. продаж.` +
+      (fast.length ? ` Сделки выросли сильнее города: ${fast.map(x => `${x[0]} ${sg(x[1])}`).join(", ")}` : "") + (slow.length ? `${fast.length ? "; слабее" : " Сделки в локациях росли слабее города"}: ${slow.map(x => `${x[0]} ${sg(x[1])}`).join(", ")}` : "") + ".");
+  }
   o.push(`Экспозиция в локациях: ${Object.values(L).map((l, i) => `${l.name} ${sg(ex[i].dn)} (${n0(ex[i].n)})`).join(", ")}.`);
   o.push(`Цены экспозиции по прайсам: ${Object.values(L).map((l, i) => `${l.name} ${sg(ex[i].dprice)} (${nf(ex[i].price)} тыс. ₽/м²)`).join(", ")}.`);
   o.push(`Цены экспозиции с учётом доп. скидок (лист «Исх»): ${Object.entries(L).map(([k, l]) => { const T = locDisc(k, curIsh(), k === "pulman" ? l.our : null); return `${l.name} ${nf(T.price)} тыс. ₽/м² (скидки в среднем ${nf(100 * T.d)}%)`; }).join(", ")}.`);
   o.push(`Сделки ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].n} шт. (${sg(de[i].dn)} к октябрю)`).join(", ")}.`);
   o.push(`Цены сделок: ${Object.values(L).map((l, i) => `${l.name} ${nf(de[i].price)} тыс. ₽/м² (${sg(de[i].dprice)})`).join(", ")}.`);
   o.push(`Доля ипотеки в сделках ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].mort}% (в октябре ${de[i].mort_prev}%)`).join(", ")}.`);
+  // скидки конкурентов: проекты без повторов
+  if (window.COND) {
+    const U = new Map(), Dn = new Map(), N = new Map();
+    Object.keys(L).forEach(k => { const m = marketText(k).condD; if (!m) return; m.up.forEach(([p, t]) => U.set(p, t)); m.dn.forEach(([p, t]) => Dn.set(p, t)); m.nw.forEach(([p, t]) => { if (!isOur(k, p) && p !== L[k].our) N.set(p, N.has(p) && N.get(p) ? N.get(p) : t); }); });
+    const f = M => [...M].sort((a, b) => a[0].localeCompare(b[0], "ru")).map(([p, t]) => esc(p) + (t ? ` (${t})` : "")).join(", ");
+    const parts = [U.size ? `увеличили скидки – ${f(U)}` : "", Dn.size ? `уменьшили – ${f(Dn)}` : "", N.size ? `ввели новые скидки – ${f(N)}` : ""].filter(Boolean);
+    if (parts.length) o.push(`Условия продаж конкурентов за ${window.COND.month_name.toLowerCase()} по сравнению с ${window.COND.f.prev_ins}: ${parts.join("; ")}.`);
+  }
   // АВ: проекты без повторов (Сибирский сад, Вэйвер и др. есть в нескольких локациях)
   if (window.AV) {
     const seen = {}; Object.values(window.AV.locs).flat().filter(r => r.st === "changed" && !r.our).forEach(r => seen[r.p] = r);
@@ -1698,7 +1714,8 @@ function pageEkb() {
   return `<h2>Рынок Екатеринбурга</h2><div class="asof">Ноябрь 2026. Итоги – по открытым источникам; графики и таблицы – по мониторинговому отчёту Объектив.РФ за ноябрь 2026 (первичный рынок, жильё; сделки ДДУ и ДКП – на 09.12.2026)</div>` + ekbSummary() +
     `<h2>Первичный рынок Екатеринбурга: данные Объектив.РФ</h2>` + ekbObjective();
 }
-function pageMeth() {
+// вкладка «Методика» убрана 17.12.2026 по просьбе пользователя; текст оставлен как описание расчётов (не показывается)
+function pageMeth() {  // eslint-disable-line no-unused-vars
   return `<h2>Методика</h2>` + card("", `<ul class="concl">
 <li><b>Источник</b> – объектив.рф → Отчёты: «Сквозные», «Поквартирные», группа «Наши конкуренты» (все проекты), первичный рынок, жильё. Таблица «Ежемес. отчет», листы «Экспозиция ДД.ММ.ГГГГ» и «Сделки 01.12.2025-30.11.2026».</li>
 <li><b>Экспозиция</b> – срез «Предложение» → «Лоты» на последний день месяца (31.12.2025 … 30.11.2026). Сентябрь – срез на 29.09.2026: на 30.09 в Объективе пропал проект Чаадаев; в срезе на 29.09 нет проекта Библиотечная 41, его лоты взяты из среза на 30.09. Сравнение с прошлым месяцем – в текущем составе проектов локации.</li>
@@ -1721,7 +1738,7 @@ function render(keepScroll) {
   const key = TABS.some(t => t[0] === k) ? k : "sum";
   document.getElementById("nav").innerHTML = TABS.map(([id, t]) => `<a href="#${id}" class="${id === key ? "on" : ""}">${t}</a>`).join("");
   const app = document.getElementById("app");
-  app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : key === "meth" ? pageMeth() : pageLoc(key);
+  app.innerHTML = key === "sum" ? pageSum() : key === "ekb" ? pageEkb() : pageLoc(key);
   initMaps();
   if (D.locs[key] && D.locs[key].prived_raw && !ARCH_M) ishLive().then(x => {  // архивная версия – без живого пересчёта по «Исх»
     const el = document.getElementById("prived-" + key);
