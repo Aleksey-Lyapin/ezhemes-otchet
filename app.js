@@ -1293,7 +1293,7 @@ function pageLoc(k) {
   const PN = P.reduce((a, p) => a + p.n, 0), PNP = P.reduce((a, p) => a + (p.n_prev || 0), 0), PNC = P.reduce((a, p) => a + (p.n_prev == null ? 0 : p.n), 0), NOPREV = P.filter(p => p.n_prev == null).map(p => p.p);
   h += `<h2>Экспозиция по проектам</h2><div class="asof">На 30.11.2026</div>`;
   h += `<div class="pjchips"><span>Карточки проектов:</span>${L.map.map(m => pjl(k, m.p)).join("")}</div>`;
-  h += `<div class="grid2">` + card("Экспозиция по проектам, шт.", hbar(P.map(p => ({ label: p.p, value: p.n, our: p.our, note: nf(p.share) + "%" })), { d: 0, w: 600, lw: 230 })) +
+  h += `<div class="grid2">` + card("Экспозиция по проектам, шт.", hbar(P.map(p => ({ label: p.p, value: p.n, our: p.our, note: nf(p.share) + "%" })), { d: 0, w: 480, lw: 190, rh: 34, title: "Экспозиция по проектам" })) +
     card("Изменение за месяц", table(["Проект", "Ноябрь", "Октябрь", "Изм.", "Изм., %"],
       P.map(p => {
         const d = p.n_prev == null ? null : p.n - p.n_prev, hl = d != null && Math.abs(d) > 10 ? (d > 0 ? " hl-up" : " hl-dn") : "", t = hl ? `Изменение более чем на 10 шт.: октябрь ${n0(p.n_prev)} → ноябрь ${n0(p.n)} (${sgi(d)} шт., ${sg(pc(p.n, p.n_prev))})` : "";
@@ -1333,17 +1333,21 @@ function pageLoc(k) {
       "В середине столбца – изменение средней площади к предыдущему месяцу.") + `</div>`;
   h += projLinesCard(k, "deals");
   // отклонения последнего месяца к предыдущему: проект – от 30% и от 3 сделок, итог – от 15%
-  const pmCell = (x, xp, isTot) => {
-    const txt = `${x} <span class="note">(${sg(pc(x, xp), 0)})</span>`, d = x - xp, r = xp ? 100 * d / xp : null;
+  const pmCells = (x, xp, isTot) => {  // [ноябрь, изменение к октябрю, %]
+    const d = x - xp, r = xp ? 100 * d / xp : null;
     const hit = isTot ? r != null && Math.abs(r) >= 15 : Math.abs(d) >= 3 && (r == null || Math.abs(r) >= 30);
-    return hit ? { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${xp} → ${M[CUR]}: ${x} (${sgi(d)} сделок${r != null ? ", " + sg(r, 0) : ""})` } : txt;
+    const o = hit ? { c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${xp} → ${M[CUR]}: ${x} (${sgi(d)} сделок${r != null ? ", " + sg(r, 0) : ""})` } : { c: "" };
+    return [{ ...o, v: x }, { ...o, v: r == null ? "—" : sg(r, 0), c: (o.c + " " + cls(r)).trim() }];
   };
-  h += card("Сделки по проектам, шт.", table(["Проект", ...M.map((m, i) => i === CUR ? m + "*" : m)],
-    Object.entries(DL.pm).map(([p, v]) => ({ cls: p === our ? "our" : "", cells: [pjl(k, p), ...v.map((x, i) => i === CUR ? (x || v[PREV] ? pmCell(x || 0, v[PREV] || 0, false) : "") : (x || ""))] }))
-      .concat([{ cls: "tot", cells: ["Всего", ...DS.map((s, i) => i === CUR ? pmCell(s.n, DS[PREV].n, true) : s.n)] }])),
-    `В скобках – изменение к октябрю. Выделены заметные отклонения: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение – по проекту от 30% и не меньше 3 сделок, по локации от 15%.`);
+  h += card("Сделки по проектам, шт.", table(["Проект", ...M, "Изм. к окт."],
+    Object.entries(DL.pm).map(([p, v]) => {
+      const pm = v[CUR] || v[PREV] ? pmCells(v[CUR] || 0, v[PREV] || 0, false) : ["", ""];
+      return { cls: p === our ? "our" : "", cells: [pjl(k, p), ...v.map((x, i) => i === CUR ? pm[0] : (x || "")), pm[1]] };
+    })
+      .concat([{ cls: "tot", cells: ["Всего", ...DS.map((x, i) => i === CUR ? pmCells(x.n, DS[PREV].n, true)[0] : x.n), pmCells(DS[CUR].n, DS[PREV].n, true)[1]] }])),
+    `«Изм. к окт.» – изменение числа сделок в ноябре к октябрю. Выделены заметные отклонения: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение – по проекту от 30% и не меньше 3 сделок, по локации от 15%.`);
   const NV = DL.nov;
-  h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 600, lw: 230 })) +
+  h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 520, lw: 200, rh: 32, title: "Сделки по проектам за ноябрь" })) +
     card("Сделки по комнатности за ноябрь 2026, шт.", pie(ROOMS.map((r, j) => ({ label: r, value: DL.nrooms[r].n, color: ROOMC[j], ink: ROOMINK[j] })).filter(it => it.value), { w: 600, h: 260, center: "сделок", title: "Сделки по комнатности" })) + `</div>`;
   const R = DL.rooms, TOT = R["Всего"].cnt;
   // аномалии ноября к октябрю: порог по показателю; для площади, цены и ипотеки – только при ≥ 3 сделках в обоих месяцах
@@ -1357,15 +1361,19 @@ function pageLoc(k) {
     if (key !== "cnt" && key !== "n" && (cntOf(r, CUR) < 3 || cntOf(r, PREV) < 3)) return txt;
     return { v: txt, c: d > 0 ? "hl-up" : "hl-dn", t: `${M[PREV]}: ${f(arr[PREV])} → ${M[CUR]}: ${txt} (${sg(d, 1, A.u || "%")})` };
   });
-  const rowsOf = (key, f) => ROOMS.filter(r => R[r][key].some(v => v != null && v !== 0)).map(r => ({ cells: [r, ...anom(key, r, R[r][key], f)] }))
-    .concat([{ cls: "tot", cells: ["Всего", ...anom(key, "Всего", R["Всего"][key], f)] }]);
   const fv = v => v == null ? "" : nf(v);
-  h += card("Сделки по комнатности по месяцам", `<h3 style="font-size:14px">Доля в сделках, %</h3>` + table(["", ...M], rowsOf("cnt", fv).map((r, i, a) => i === a.length - 1 ? { cls: "tot", cells: ["Всего, шт.", ...anom("n", "Всего", TOT, v => v == null ? "" : String(v))] } : r)) +
-    `<h3 style="font-size:14px;margin-top:16px">Средняя площадь, м²</h3>` + table(["", ...M], rowsOf("area", fv)) +
-    `<h3 style="font-size:14px;margin-top:16px">Средняя цена м², тыс. ₽</h3>` + table(["", ...M], rowsOf("price", fv)) +
-    `<h3 style="font-size:14px;margin-top:16px">Средний бюджет лота, млн ₽</h3>` + table(["", ...M], [{ cls: "tot", cells: ["Всего", ...anom("budget", "Всего", DL.budget, v => nf(v))] }]) +
-    `<h3 style="font-size:14px;margin-top:16px">Доля ипотечных сделок, %</h3>` + table(["", ...M], rowsOf("mort", v => v == null ? "" : v + "%")),
-    `Выделены заметные изменения ${M[CUR]} к ${M[PREV]}: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: доля комнатности – от 5 п.п., доля ипотеки – от 15 п.п. по комнатности и от 5 п.п. в строке «Всего», число сделок – от 15%, площадь и бюджет – от 5%, цена м² – от 3%; для площади, цены и ипотеки – если сделок по комнатности не меньше 3 в обоих месяцах. Наведите на ячейку – значения за оба месяца.`);
+  // одна таблица (как «профиль спроса»): строка-итог по показателю + строки по комнатности
+  const rtd = c => typeof c === "object" && c ? `<td class="${c.c || ""}"${c.t ? ` title="${esc(c.t)}"` : ""}>${c.v}</td>` : `<td>${c ?? ""}</td>`;
+  const rblk = (name, totCells, key, f) => `<tr class="sec"><td>${name}</td>${totCells.map(rtd).join("")}</tr>` +
+    (key ? ROOMS.filter(r => R[r][key].some(v => v != null && v !== 0)).map(r => `<tr class="sub"><td>${r}</td>${anom(key, r, R[r][key], f).map(rtd).join("")}</tr>`).join("") : "");
+  const rtab = `<div class="tw"><table class="prof rm"><thead><tr><th></th>${M.map(m => `<th>${m}</th>`).join("")}</tr></thead><tbody>` +
+    rblk("Сделок, шт.<span class=\"note\"> (по комнатности – доля, %)</span>", anom("n", "Всего", TOT, v => v == null ? "" : String(v)), "cnt", fv) +
+    rblk("Ср. площадь, м²", anom("area", "Всего", R["Всего"].area, fv), "area", fv) +
+    rblk("Цена м², тыс. ₽", anom("price", "Всего", R["Всего"].price, fv), "price", fv) +
+    rblk("Бюджет, млн ₽", anom("budget", "Всего", DL.budget, v => nf(v)), null) +
+    rblk("Ипотека, %", anom("mort", "Всего", R["Всего"].mort, v => v == null ? "" : v + "%"), "mort", v => v == null ? "" : v + "%") + `</tbody></table></div>`;
+  h += card("Сделки по комнатности по месяцам", rtab,
+    `Выделены заметные изменения ${M[CUR]} к ${M[PREV]}: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение. Пороги: доля комнатности – от 5 п.п., доля ипотеки – от 15 п.п. по комнатности и от 5 п.п. в строке «Ипотека», число сделок – от 15%, площадь и бюджет – от 5%, цена м² – от 3%; для площади, цены и ипотеки – если сделок по комнатности не меньше 3 в обоих месяцах. Наведите на ячейку – значения за оба месяца.`);
   // доля ипотеки: высокая / низкая – отклонение от локации от 20 п.п., при ≥ 3 сделках
   const MD = 20, mcell = x => x.n >= 3 && Math.abs(x.mort - K.mort) >= MD
     ? { v: x.mort + "%", c: x.mort > K.mort ? "hl-a" : "hl-b", t: `${x.mort > K.mort ? "Высокая" : "Низкая"} доля ипотеки: ${x.mort}% при ${K.mort}% по локации (${sg(x.mort - K.mort, 0, " п.п.")})` } : x.mort + "%";
