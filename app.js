@@ -650,12 +650,32 @@ function avRecent(rows, nm) {
 function marketText(k) {
   const o = {}, C = window.COND, CL = C && C.locs[k], A = window.AV && window.AV.locs[k], our = D.locs[k].our;
   if (CL) {
-    const nw = CL.items.filter(x => x.st === "new" || x.st === "changed"), noStore = x => !/кладов|паркинг|машино/i.test(x.d);
-    const disc = p => { const v = nw.filter(x => x.p === p && x.t === "Скидка" && noStore(x)).flatMap(x => [...x.d.matchAll(/(?:скидк|дисконт|выгод)[а-яё]*(?:\s+[а-яё]+){0,3}?\s+(?:до\s+)?(\d+(?:[.,]\d+)?)\s*%/gi)].map(m => parseFloat(m[1].replace(",", ".")))).filter(v => v > 0 && v < 50); return v.length ? ` (до ${nf(Math.max(...v), Math.max(...v) % 1 ? 1 : 0)}%)` : ""; };
-    const parts = CTYPES.map(([t, title]) => { const ps = uniq(nw.filter(x => x.t === t && (t !== "Скидка" || noStore(x))).map(x => x.p)).sort((a, b) => a.localeCompare(b, "ru")); return ps.length ? `${title.toLowerCase()} – ${ps.map(p => p + (t === "Скидка" ? disc(p) : "")).join(", ")}` : null; }).filter(Boolean);
-    let s = `Условия продаж за ${C.month_name.toLowerCase()} (Power BI): ` + (parts.length ? `новые и изменённые акции: ${parts.join("; ")}.` : "новых акций по сравнению с прошлым месяцем нет.");
-    if (CL.pending && CL.pending.length) s += ` За ${C.f.cur} ещё не заполнены: ${CL.pending.join(", ")}.`;
-    o.cond = s;
+    // выводы по условиям: сколько действует / новых / изменённых / завершилось; скидки – было → стало; ипотека, рассрочки, бонусы; наш проект
+    const cur = CL.items.filter(x => x.st !== "prev"), isN = x => x.st === "new" || x.st === "changed", noStore = x => !/кладов|паркинг|машино|парковоч/i.test(x.d || "");
+    const pcts = d => [...String(d || "").matchAll(/(?:скидк|дисконт|выгод)[а-яё]*(?:\s+[а-яё]+){0,3}?\s+(?:до\s+)?(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*%/gi)]
+      .map(m => parseFloat((m[2] || m[1]).replace(",", "."))).filter(v => v > 0 && v < 50);
+    const mx = d => { const v = pcts(d); return v.length ? Math.max(...v) : null; }, pf = v => nf(v, v % 1 ? 1 : 0) + "%";
+    const nm = p => p === our ? `<b>${esc(p)}</b>` : esc(p), byP = arr => { const m = new Map(); arr.forEach(([p, t]) => m.set(p, (m.get(p) || []).concat(t ? [t] : []))); return [...m].sort((x, y) => x[0].localeCompare(y[0], "ru")).map(([p, t]) => nm(p) + (t.length ? ` (${uniq(t).join("; ")})` : "")).join(", "); };
+    const nNew = cur.filter(x => x.st === "new").length, nCh = cur.filter(x => x.st === "changed").length, nEnd = (CL.ended || []).length;
+    const L1 = `Условия продаж за ${C.month_name.toLowerCase()} (Power BI, выгрузка ${C.updated.slice(0, 10)}): действуют ${cur.length} ${plural(cur.length, "акция", "акции", "акций")} в ${uniq(cur.map(x => x.p)).length} проектах. По сравнению с ${C.f.prev_ins} новых – ${nNew}, с изменёнными условиями – ${nCh}, завершились – ${nEnd}${nNew + nCh ? " (новые и изменённые выделены в таблицах ниже зелёным)" : ""}.`;
+    const D0 = cur.filter(x => x.t === "Скидка" && isN(x) && noStore(x)), up = [], dn = [], nw = [], ch = [];
+    D0.forEach(x => {
+      const b = mx(x.d), a = x.st === "changed" ? mx(x.old) : null;
+      if (x.st === "new") nw.push([x.p, b != null ? "до " + pf(b) : null]);
+      else if (a != null && b != null && a !== b) (b > a ? up : dn).push([x.p, `${pf(a)} → ${pf(b)}`]);
+      else ch.push([x.p, null]);
+    });
+    const sk = [up.length ? `увеличили – ${byP(up)}` : "", dn.length ? `уменьшили – ${byP(dn)}` : "", nw.length ? `новые скидки – ${byP(nw)}` : "", ch.length ? `изменили условия без смены размера скидки – ${byP(ch)}` : ""].filter(Boolean);
+    const L2 = sk.length ? `Скидки: ${sk.join("; ")}.` : "Скидки на квартиры по сравнению с прошлым месяцем не менялись.";
+    const oth = CTYPES.filter(([t]) => t !== "Скидка").map(([t, title]) => { const ps = cur.filter(x => x.t === t && isN(x)), a = byP(ps.filter(x => x.st === "new").map(x => [x.p])), c = byP(ps.filter(x => x.st !== "new" && !ps.some(y => y.p === x.p && y.st === "new")).map(x => [x.p]));
+      return ps.length ? `${title[0].toUpperCase() + title.slice(1).toLowerCase()}: ${[a ? "новые – " + a : "", c ? "изменены – " + c : ""].filter(Boolean).join("; ")}.` : ""; }).filter(Boolean);
+    const L3 = oth.join(" ");
+    const O = cur.filter(x => x.p === our), On = O.filter(isN);
+    const L4 = !CL.projects || !O.length ? (k === "pulman" ? `По проекту «${our}» акций в Power BI нет; в таблицах ниже – условия конкурентов.` : "")
+      : `${our}: ${O.length} ${plural(O.length, "акция", "акции", "акций")}, ${On.length ? `из них новых и изменённых – ${On.length} (${uniq(On.map(x => x.t.toLowerCase())).join(", ")})` : "все – без изменений к " + C.f.prev}` +
+        (() => { const v = O.filter(x => x.t === "Скидка" && noStore(x)).map(x => mx(x.d)).filter(v => v != null); return v.length ? `; максимальная скидка на квартиры – ${pf(Math.max(...v))}` : ""; })() + ".";
+    o.cond = [L1, L2, L3, L4].filter(Boolean);
+    if (CL.pending && CL.pending.length) o.cond.push(`За ${C.f.cur} ещё не заполнены: ${CL.pending.join(", ")}.`);
   }
   if (A) {
     const nm = r => r.our ? our : avName(k, r.p);
@@ -711,7 +731,7 @@ function conclHtml(k) {
   return `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3>${ul([e.vol, e.rooms, e.price, e.rank, e.chg, e.prived])}` +
     (c.due ? `<h3 style="font-size:14px;margin-top:14px">КОНКУРЕНТЫ: КЛАСС, СРОКИ СДАЧИ, СТАДИЯ СТРОИТЕЛЬСТВА</h3>${ul([c.cls, c.due, c.near, c.early])}` : "") +
     `<h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3>${ul([d.cnt, d.lead, d.price, d.struct, d.mort, d.prived])}` +
-    (m.cond || m.av ? `<h3 style="font-size:14px;margin-top:14px">УСЛОВИЯ ПРОДАЖ И АГЕНТСКОЕ ВОЗНАГРАЖДЕНИЕ</h3>${ul([m.cond, m.av])}` : "");
+    (m.cond || m.av ? `<h3 style="font-size:14px;margin-top:14px">УСЛОВИЯ ПРОДАЖ И АГЕНТСКОЕ ВОЗНАГРАЖДЕНИЕ</h3>${ul([...(m.cond || []), m.av])}` : "");
 }
 
 // ---------- страницы ----------
@@ -1477,7 +1497,8 @@ const EKB_SRC = [
 ];
 function ekbSummary() {
   const src = i => `<sup><a href="${EKB_SRC[i - 1][1]}" target="_blank" rel="noopener" title="${esc(EKB_SRC[i - 1][0])}">[${i}]</a></sup>`;
-  const kp = `<div class="kpis">${kpi("ДДУ, ноябрь 2026", "заявления на регистрацию, Свердл. обл.", "2 617", "к окт. +14,9% · г/г –32,9%")}${kpi("Вторичка, ноябрь 2026", "заявления на регистрацию, Свердл. обл.", "11 605", "к окт. –4,3% · г/г +17,9%")}${kpi("Вторичка, цена м²", "Екатеринбург, середина ноября (УПН)", "151 тыс. ₽", "с января +12% (134,5 тыс. ₽)")}${kpi("Рыночная ипотека", "доля в новостройках РФ, ноябрь", "31,8%", "максимум с осени 2022 г.")}</div>`;
+  const E = EKB, L = E.ddu.length - 1, dl = E.ddu.map((v, i) => v + E.dkp[i]), off = E.offBuild.map((v, i) => v + E.offDone[i]), ch = a => sg(pc(a[L], a[L - 1]));
+  const kp = `<div class="kpis k5">${kpi("Сделки, ноябрь 2026", "первичный рынок, ДДУ и ДКП", n0(dl[L]), `к окт. ${ch(dl)} · г/г ${sg(E.dealsYy[L], 0)}`)}${kpi("Цена м² предложения", "первичный рынок, ноябрь 2026", nf(E.price[L]) + " тыс. ₽", `к окт. ${ch(E.price)} · г/г ${sg(pc(E.price[L], E.pricePrev[L]))}`)}${kpi("Цена м² в сделках ДДУ", "первичный рынок, ноябрь 2026", nf(E.dduM2[L]) + " тыс. ₽", `к окт. ${ch(E.dduM2)} · ДКП – ${nf(E.dkpM2[L])}`)}${kpi("Предложение, лотов", "первичный рынок, 30.11.2026", n0(off[L]), `к окт. ${ch(off)} · остатки – на ${E.term[L]} мес.`)}${kpi("Вторичка, цена м²", "Екатеринбург, середина ноября (УПН)", "151 тыс. ₽", "с января +12% (134,5 тыс. ₽)")}</div>`;
   const li = [
     `<b>По данным Объектив.РФ (первичный рынок Екатеринбурга)</b> в ноябре – 2 161 сделка ДДУ и ДКП: на 17,7% больше, чем в октябре, и на 41% меньше, чем в ноябре 2025 г.; доля ДКП (сданные дома) – 23%, ипотеки – 57%. Предложение сократилось до 38 658 лотов (–1,4% за месяц), средняя цена м² предложения – 178,5 тыс. ₽ (+0,2% за месяц, +5% за год). Остатков – 114,4 тыс. лотов, 30% из них – в сданных домах («новая вторичка»); прогнозный срок их реализации – 46 мес. Подробно – ниже.`,
     `<b>Первичный рынок: отскок от октябрьского дна, но на треть ниже прошлого года.</b> В ноябре в Свердловской области подано 2 617 заявлений на регистрацию ДДУ – на 14,9% больше, чем в октябре (2 277), и на 32,9% меньше, чем в ноябре 2025 г.${src(1)} По России спад глубже: по оценке Dataflat, в ноябре заключены ДДУ на 34,6 тыс. квартир (–45,4% г/г), выручка застройщиков – 332,4 млрд руб. (–41,7%), средняя цена кв. м в ДДУ – 209,2 тыс. руб. (+5,4% г/г)${src(2)}.`,
@@ -1489,7 +1510,7 @@ function ekbSummary() {
     `<b>Прогноз.</b> По оценке РГУД, продажи новостроек Екатеринбурга по итогам 2026 г. снизятся на 10–15% к 2025 г.${src(8)}; Dataflat ждёт по России –12% по числу ДДУ${src(2)}. В декабре ожидается сезонный рост сделок, но без ажиотажа. Для наших проектов это означает усиление конкуренции с готовыми домами и вторичкой: важны цена с учётом скидок, рассрочка и программы с рыночной ипотекой.`
   ];
   return card("Итоги рынка жилой недвижимости Екатеринбурга: ноябрь 2026", kp + `<ul class="concl">${li.map(x => `<li>${x}</li>`).join("")}</ul>`,
-    `Первый пункт – по отчёту Объектив.РФ, остальные – по открытым источникам на 16.12.2026. Данные Росреестра – по Свердловской области (заявления на регистрацию, не зарегистрированные договоры); официальная статистика за ноябрь по Екатеринбургу (Росреестр, bnMAP, Dataflat) на эту дату ещё не опубликована. Ссылки на источники – цифры в квадратных скобках.`);
+    `Показатели первичного рынка вверху и первый пункт – по отчёту Объектив.РФ за ноябрь 2026 (сделки – на 09.12.2026), остальное – по открытым источникам на 16.12.2026. Данные Росреестра – по Свердловской области (заявления на регистрацию, не зарегистрированные договоры); официальная статистика за ноябрь по Екатеринбургу (Росреестр, bnMAP, Dataflat) на эту дату ещё не опубликована. Ссылки на источники – цифры в квадратных скобках.`);
 }
 // ---------- рынок Екатеринбурга: мониторинговый отчёт Объектив.РФ «Ежемесячный отчёт – 2026-11 – Екатеринбург» (PDF), цифры перенесены из отчёта ----------
 const EM = ["ноя 25", "дек 25", "янв 26", "фев 26", "мар 26", "апр 26", "май 26", "июн 26", "июл 26", "авг 26", "сен 26", "окт 26", "ноя 26"];
