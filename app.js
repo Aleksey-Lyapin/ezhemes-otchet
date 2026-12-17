@@ -728,11 +728,10 @@ function compText(k) {
   return o;
 }
 function conclHtml(k) {
-  const e = expoText(k), d = dealsText(k), m = marketText(k), c = compText(k), ul = a => `<ul class="concl">${a.filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`;
+  const e = expoText(k), d = dealsText(k), c = compText(k), ul = a => `<ul class="concl">${a.filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`;
   return `<h3 style="font-size:14px;margin-top:4px">ЭКСПОЗИЦИЯ</h3>${ul([e.vol, e.rooms, e.price, e.rank, e.chg, e.prived])}` +
     (c.due ? `<h3 style="font-size:14px;margin-top:14px">КОНКУРЕНТЫ: КЛАСС, СРОКИ СДАЧИ, СТАДИЯ СТРОИТЕЛЬСТВА</h3>${ul([c.cls, c.due, c.near, c.early])}` : "") +
-    `<h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3>${ul([d.cnt, d.lead, d.price, d.struct, d.mort, d.prived])}` +
-    (m.cond || m.av ? `<h3 style="font-size:14px;margin-top:14px">УСЛОВИЯ ПРОДАЖ И АГЕНТСКОЕ ВОЗНАГРАЖДЕНИЕ</h3>${ul([...(m.cond || []), m.av])}` : "");
+    `<h3 style="font-size:14px;margin-top:14px">СДЕЛКИ</h3>${ul([d.cnt, d.lead, d.price, d.struct, d.mort, d.prived])}`;  // раздел «Условия продаж и агентское вознаграждение» убран из выводов 17.12.2026 по просьбе пользователя (таблицы ниже остаются)
 }
 
 // ---------- страницы ----------
@@ -1453,8 +1452,8 @@ function pageSum() {
   h += card("Ключевые показатели по локациям", table(["Локация", "Экспозиция, шт.", "МкМ", "Цена экспозиции, тыс. ₽/м²", "МкМ", "Цена с доп. скидками, тыс. ₽/м²", "Сделки ноя, шт.", "МкМ", "Цена сделок, тыс. ₽/м²", "МкМ", "Ипотека", "Наш проект: лоты / цена м²", "Наш проект: сделки / цена м²"], rows),
     "Цена с доп. скидками – средневзвешенная цена экспозиции за вычетом доп. скидок застройщиков (по проектам и очередям). Пульман: экспозиция, цены и МкМ – по конкурентам локации, без Пульмана (истории по нему нет); Пульман – лоты со статусом «Свободно».");
   Object.entries(D.locs).forEach(([k, L]) => {
-    const e = expoText(k), d = dealsText(k), m = marketText(k), c = compText(k);
-    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, c.near, d.cnt, d.lead, d.price, d.mort, d.prived, m.condDisc, m.condOur, m.av].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
+    const e = expoText(k), d = dealsText(k), c = compText(k);
+    h += card(`<a href="#${k}" style="color:inherit">${L.name}</a>`, `<ul class="concl">${[e.vol, e.price, e.prived, c.near, d.cnt, d.lead, d.price, d.mort, d.prived].filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ul>`);
   });
   h += card("Общие тренды", `<ul class="concl">${trends().map(x => `<li>${x}</li>`).join("")}</ul>`);
   return h;
@@ -1476,26 +1475,7 @@ function trends() {
   o.push(`Сделки ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].n} шт. (${sg(de[i].dn)} к октябрю)`).join(", ")}.`);
   o.push(`Цены сделок: ${Object.values(L).map((l, i) => `${l.name} ${nf(de[i].price)} тыс. ₽/м² (${sg(de[i].dprice)})`).join(", ")}.`);
   o.push(`Доля ипотеки в сделках ноября: ${Object.values(L).map((l, i) => `${l.name} ${de[i].mort}% (в октябре ${de[i].mort_prev}%)`).join(", ")}.`);
-  // скидки конкурентов: проекты без повторов
-  if (window.COND) {
-    const U = new Map(), Dn = new Map(), N = new Map();
-    Object.keys(L).forEach(k => { const m = marketText(k).condD; if (!m) return; m.up.forEach(([p, t]) => U.set(p, t)); m.dn.forEach(([p, t]) => Dn.set(p, t)); m.nw.forEach(([p, t]) => { if (!isOur(k, p) && p !== L[k].our) N.set(p, N.has(p) && N.get(p) ? N.get(p) : t); }); });
-    const f = M => [...M].sort((a, b) => a[0].localeCompare(b[0], "ru")).map(([p, t]) => esc(p) + (t ? ` (${t})` : "")).join(", ");
-    const parts = [U.size ? `увеличили скидки – ${f(U)}` : "", Dn.size ? `уменьшили – ${f(Dn)}` : "", N.size ? `ввели новые скидки – ${f(N)}` : ""].filter(Boolean);
-    if (parts.length) o.push(`Условия продаж конкурентов за ${window.COND.month_name.toLowerCase()} по сравнению с ${window.COND.f.prev_ins}: ${parts.join("; ")}.`);
-  }
-  // АВ: проекты без повторов (Сибирский сад, Вэйвер и др. есть в нескольких локациях)
-  if (window.AV) {
-    const seen = {}; Object.values(window.AV.locs).flat().filter(r => r.st === "changed" && !r.our).forEach(r => seen[r.p] = r);
-    const v = Object.values(seen), up = v.filter(r => r.dir === "up"), dn = v.filter(r => r.dir === "down"), st = v.filter(r => !r.dir);
-    const dd = dn.map(r => avRates(r.prev)[0] - avRates(r.v)[0]).filter(x => x > 0), rng = dd.length ? ` (макс. ставка – на ${nf(Math.min(...dd), 1)}–${nf(Math.max(...dd), 1)} п.п.)` : "";
-    const nmA = p => { const k = Object.keys(window.AV.locs).find(k => window.AV.locs[k].some(r => r.p === p)); return esc(k ? avName(k, p) : p); };
-    let s = v.length ? `Агентское вознаграждение (на ${window.AV.date}) по сравнению с ${window.AV.prev_src} изменилось у ${v.length} ${plural(v.length, "конкурента", "конкурентов", "конкурентов")}: снизили – ${dn.length}${rng}, повысили – ${up.length}${up.length ? ` (${up.map(r => nmA(r.p)).join(", ")})` : ""}${st.length ? `, изменили структуру выплаты – ${st.length}` : ""}.` : "";
-    const rs = {}; Object.values(window.AV.locs).flat().filter(r => r.rprev).forEach(r => rs[r.p] = r);
-    const rv = Object.values(rs);
-    if (window.AV.recent_date) s += rv.length ? ` С прошлого обновления (${window.AV.recent_date}): ` + [["up", "повысили"], ["down", "снизили"], [null, "изменили структуру выплаты"]].map(([d, w]) => { const x = rv.filter(r => (r.rdir || null) === d); return x.length ? `${w} – ${x.map(r => `${nmA(r.p)} (${avF(avRates(r.rprev)[0])} → ${avF(avRates(r.v)[0])})`).join(", ")}` : ""; }).filter(Boolean).join("; ") + "." : ` С прошлого обновления (${window.AV.recent_date}) ставки не менялись.`;
-    if (s) o.push(s.trim());
-  }
+  // строки по условиям продаж и АВ убраны из выводов 17.12.2026 по просьбе пользователя
   return o;
 }
 // итоги рынка жилья Екатеринбурга за ноябрь 2026 – по открытым источникам (собрано 16.12.2026)
