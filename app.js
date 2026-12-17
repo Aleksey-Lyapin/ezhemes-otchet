@@ -381,7 +381,7 @@ function bubble(items, o = {}) {
 const mlab = l => String(l).replace(/^([а-яё]+)\s/i, (m, a) => a.toLowerCase() === "май" ? a + " " : a + ". ");
 // круговая (кольцевая) диаграмма: доли по комнатности; цвета – от светлого (студии) к тёмному (4-комн+)
 function pie(items, o = {}) {
-  const W = o.w || 600, H = o.h || 260, cx = 130, cy = H / 2, R = 108, r0 = 62, tot = items.reduce((a, it) => a + it.value, 0) || 1;
+  const W = o.w || 600, H = o.h || 260, R = o.R || 108, r0 = Math.round(R * 0.574), cx = o.cx || 130, cy = H / 2, fs = o.fs || 12, tot = items.reduce((a, it) => a + it.value, 0) || 1;
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title || "")}">`, a = -Math.PI / 2;
   const pt = (ang, rr) => [cx + rr * Math.cos(ang), cy + rr * Math.sin(ang)].map(v => v.toFixed(2)).join(" ");
   items.forEach(it => {
@@ -391,16 +391,16 @@ function pie(items, o = {}) {
       : `M${pt(a, R)}A${R} ${R} 0 ${big} 1 ${pt(b, R)}L${pt(b, r0)}A${r0} ${r0} 0 ${big} 0 ${pt(a, r0)}Z`;
     s += `<path data-tip="${esc(tip)}" d="${d}" fill="${it.color}" stroke="var(--card)" stroke-width="2" fill-rule="evenodd"/>`;
     const m = (a + b) / 2, share = it.value / tot;
-    if (share >= 0.07) s += `<text x="${cx + (R + r0) / 2 * Math.cos(m)}" y="${cy + (R + r0) / 2 * Math.sin(m) + 4}" text-anchor="middle" pointer-events="none" style="font-weight:600;font-size:11.5px;fill:${it.ink}">${n0(100 * share)}%</text>`;
+    if (share >= 0.07) s += `<text x="${cx + (R + r0) / 2 * Math.cos(m)}" y="${cy + (R + r0) / 2 * Math.sin(m) + 4}" text-anchor="middle" pointer-events="none" style="font-weight:600;font-size:${fs - 0.5}px;fill:${it.ink}">${n0(100 * share)}%</text>`;
     a = b;
   });
-  s += `<text class="v" x="${cx}" y="${cy + 2}" text-anchor="middle" style="font-size:22px">${n0(tot)}</text><text x="${cx}" y="${cy + 20}" text-anchor="middle">${esc(o.center || "")}</text>`;
-  const lx = 280, ly = cy - (items.length - 1) * 17;
+  s += `<text class="v" x="${cx}" y="${cy + 2 + (fs - 12)}" text-anchor="middle" style="font-size:${Math.round(fs * 1.85)}px">${n0(tot)}</text><text x="${cx}" y="${cy + 20 + 2 * (fs - 12)}" text-anchor="middle" style="font-size:${fs}px">${esc(o.center || "")}</text>`;
+  const lx = o.lx || 280, gap = o.gap || 34, ly = cy - (items.length - 1) * gap / 2;
   items.forEach((it, k) => {
-    const y = ly + k * 34;
-    s += `<g data-tip="${esc(`${it.label}: ${n0(it.value)} шт. (${n0(100 * it.value / tot)}%)`)}"><rect x="${lx}" y="${y - 9}" width="14" height="14" rx="3" fill="${it.color}"/>`;
-    s += `<text x="${lx + 24}" y="${y + 3}" style="fill:var(--ink)">${esc(it.label)}</text><text class="v" x="${W - 8}" y="${y + 3}" text-anchor="end">${n0(it.value)} шт. <tspan style="fill:var(--ink3);font-weight:400">(${n0(100 * it.value / tot)}%)</tspan></text>`;
-    s += `<rect x="${lx}" y="${y - 16}" width="${W - lx}" height="32" fill="transparent"/></g>`;
+    const y = ly + k * gap, sq = Math.round(fs * 1.17);
+    s += `<g data-tip="${esc(`${it.label}: ${n0(it.value)} шт. (${n0(100 * it.value / tot)}%)`)}"><rect x="${lx}" y="${y - sq + 5}" width="${sq}" height="${sq}" rx="3" fill="${it.color}"/>`;
+    s += `<text x="${lx + sq + 10}" y="${y + 3}" style="fill:var(--ink);font-size:${fs}px">${esc(it.label)}</text><text class="v" x="${W - 8}" y="${y + 3}" text-anchor="end" style="font-size:${fs}px">${n0(it.value)} шт. <tspan style="fill:var(--ink3);font-weight:400">(${n0(100 * it.value / tot)}%)</tspan></text>`;
+    s += `<rect x="${lx}" y="${y - gap / 2}" width="${W - lx}" height="${gap}" fill="transparent"/></g>`;
   });
   return s + "</svg>";
 }
@@ -1368,7 +1368,7 @@ function pageLoc(k) {
     `«Изм. к окт.» – изменение числа сделок в ноябре к октябрю. Выделены заметные отклонения: <span class="sw" style="background:var(--hlUp)"></span>рост, <span class="sw" style="background:var(--hlDn)"></span>снижение – по проекту от 30% и не меньше 3 сделок, по локации от 15%.`);
   const NV = DL.nov;
   h += `<div class="grid2">` + card("Сделки по проектам за ноябрь 2026, шт.", hbar(NV.map(p => ({ label: p.p, value: p.n, our: p.our, note: `(${p.share}%)` })), { d: 0, w: 520, lw: 200, rh: 32, title: "Сделки по проектам за ноябрь" })) +
-    card("Сделки по комнатности за ноябрь 2026, шт.", pie(ROOMS.map((r, j) => ({ label: r, value: DL.nrooms[r].n, color: ROOMC[j], ink: ROOMINK[j] })).filter(it => it.value), { w: 600, h: 260, center: "сделок", title: "Сделки по комнатности" })) + `</div>`;
+    card("Сделки по комнатности за ноябрь 2026, шт.", pie(ROOMS.map((r, j) => ({ label: r, value: DL.nrooms[r].n, color: ROOMC[j], ink: ROOMINK[j] })).filter(it => it.value), { w: 600, h: 380, R: 160, cx: 172, lx: 358, gap: 48, fs: 16, center: "сделок", title: "Сделки по комнатности" })) + `</div>`;
   const R = DL.rooms, TOT = R["Всего"].cnt;
   // аномалии ноября к октябрю: порог по показателю; для площади, цены и ипотеки – только при ≥ 3 сделках в обоих месяцах
   const cntOf = (r, i) => r === "Всего" ? TOT[i] : (R[r].cnt[i] || 0) * TOT[i] / 100;
